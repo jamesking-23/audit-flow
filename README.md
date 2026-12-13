@@ -1,4 +1,4 @@
-# CUC Internal Audit Report Automation System
+# Audit Flow — CUC Internal Audit Report Automation System
 
 Offline Windows desktop application (.exe) for the **Central Uganda Conference (CUC) of the Seventh-day Adventist Church — Uganda Union Mission** to compose standardized internal audit reports for local churches.
 
@@ -12,7 +12,7 @@ Offline Windows desktop application (.exe) for the **Central Uganda Conference (
 - Fully offline: local file storage, no internet required
 
 ## Planned stack
-Electron + React + TypeScript, packaged as a Windows installer / portable .exe with electron-builder. Local storage in JSON project files (`.cucaudit`).
+Electron + React + TypeScript, packaged as a Windows installer / portable .exe with electron-builder. Local storage in JSON project files (`.auditflow`).
 
 ## Status
 Design phase — choosing a UI direction from 10 interactive samples. Full spec: [docs/SPEC.md](docs/SPEC.md).
