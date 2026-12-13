@@ -152,7 +152,8 @@ ipcMain.handle('settings:write', async (_e, s: { autoUpdate?: boolean }) => {
 ipcMain.handle('export:pdf', async (_e, suggestedName: string) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return null;
-  const pdf = await win!.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' } });
+  // Page margins come from the report's print style (20 mm top and bottom on every page).
+  const pdf = await win!.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
   await fs.writeFile(r.filePath, pdf);
   shell.openPath(r.filePath);
   return { path: r.filePath };

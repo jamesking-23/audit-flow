@@ -72,7 +72,7 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
   );
 }
 
-export function Section2({ audit, update }: { audit: Audit; update: Upd }) {
+export function Section2({ audit, update, openFinding }: { audit: Audit; update: Upd; openFinding: (id: string) => void }) {
   const counts = ratingCounts(audit);
   return (
     <>
@@ -87,14 +87,14 @@ export function Section2({ audit, update }: { audit: Audit; update: Upd }) {
         <p className="muted">The choice prints as a ✓ in Section 2.1 and fills the opinion text in Section 7.2.</p>
       </Section>
       <Section kicker="2.2" title="Summary of findings by risk rating">
-        <p className="muted">Counted automatically from Section 5. Tick “Repeated” on a finding to count it here.</p>
+        <p className="muted">Counted automatically from the findings. Set each finding’s rating and the “Repeated” tick in Section 5.</p>
         <table className="edit-table">
           <thead><tr><th>Risk rating</th><th className="num">No. found</th><th className="num">No. repeated</th><th>Action within</th></tr></thead>
           <tbody>{RATINGS.map((r, i) => <tr key={r.id}><td><b>{r.short}</b></td><td className="num">{counts[i].found}</td><td className="num">{counts[i].repeated}</td><td>{r.within}</td></tr>)}</tbody>
         </table>
       </Section>
       <Section kicker="2.3" title="Key observations">
-        <KeyObservationsEditor audit={audit} update={update} />
+        <KeyObservationsEditor audit={audit} update={update} openFinding={openFinding} />
       </Section>
     </>
   );

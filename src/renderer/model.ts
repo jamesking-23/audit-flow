@@ -1,8 +1,9 @@
 // Audit document model, blank/new audit factory, totals and text helpers.
 import {
-  AUDIT_AREAS, DEFAULT_CONTROLS, DEFAULT_COMPLIANCE, MONTHS, DUE_BY_RATING, OBSERVATIONS,
-  type Rating, type Observation,
+  DEFAULT_CONTROLS, DEFAULT_COMPLIANCE, MONTHS, DUE_BY_RATING,
+  AUDIT_AREAS, type Rating,
 } from './data/library';
+import { findKeyObs, KEY_DETAILS } from './data/keyObservations';
 
 export interface Meta {
   churchName: string; address: string; district: string; regNo: string; ngoNo: string;
@@ -17,8 +18,12 @@ export interface ControlRow { group: string; activity: string; rating: string; r
 export interface ComplianceRow { group: string; requirement: string; status: string }
 export interface EvidenceRow { date: string; description: string; amount: number | null }
 export interface DistributionRow { recipient: string; role: string; date: string; mode: string; ack: string }
+/**
+ * Section 5 detail for a key observation (same id). Text fields left empty follow what was picked in 2.3;
+ * anything typed here is the Section 5 wording.
+ */
 export interface Finding {
-  id: string; title: string; area: string; rating: Rating; condition: string;
+  id: string; title: string; area: string; rating: Rating | ''; condition: string;
   cause: string; risk: string; action: string; owner: string; due: string; repeated: boolean;
   showEvidence: boolean; evidence: EvidenceRow[]; showResponse: boolean; response: string;
 }
@@ -62,14 +67,15 @@ export const DEFAULT_SETTINGS: Settings = {
 let seq = 0;
 export const uid = () => `f${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-export function newFinding(o?: Observation): Finding {
-  const rating: Rating = o?.rating ?? 'SIGNIFICANT';
+export function newFinding(id: string = uid()): Finding {
   return {
-    id: uid(), title: o?.title ?? '', area: o?.area ?? AUDIT_AREAS[0], rating, condition: '',
-    cause: o?.cause ?? '', risk: o?.risk ?? '', action: o?.action ?? '', owner: o?.owner ?? '',
-    due: DUE_BY_RATING[rating], repeated: false, showEvidence: false, evidence: [],
-    showResponse: false, response: '',
+    id, title: '', area: '', rating: '', condition: '', cause: '', risk: '', action: '', owner: '', due: '',
+    repeated: false, showEvidence: false, evidence: [], showResponse: false, response: '',
   };
+}
+
+export function newKeyObservation(title = ''): KeyObservation {
+  return { id: uid(), title, condition: '', causes: [], risks: [], actions: [] };
 }
 
 export function blankAudit(settings?: Settings): Audit {
@@ -103,7 +109,6 @@ export function blankAudit(settings?: Settings): Audit {
       { recipient: '', role: 'Central Uganda Conference Management Committee', date: '', mode: '', ack: '' },
       { recipient: '', role: 'Conference Treasurer', date: '', mode: '', ack: '' },
       { recipient: '', role: 'Church Board Chairperson', date: '', mode: '', ack: '' },
-      { recipient: '', role: 'Uganda Union Mission Auditor', date: '', mode: '', ack: '' },
     ],
     includeMatrix: false,
   };
@@ -138,10 +143,11 @@ export function findingRef(audit: Audit, index: number) {
 
 export function ratingCounts(audit: Audit) {
   const ids: Rating[] = ['CRITICAL', 'SIGNIFICANT', 'MODERATE', 'MINOR'];
+  const fs = findingsView(audit);
   return ids.map((id) => ({
     id,
-    found: audit.findings.filter((f) => f.rating === id).length,
-    repeated: audit.findings.filter((f) => f.rating === id && f.repeated).length,
+    found: fs.filter((f) => f.rating === id).length,
+    repeated: fs.filter((f) => f.rating === id && f.repeated).length,
   }));
 }
 
@@ -156,10 +162,10 @@ export function sectionStatus(a: Audit): number[] {
   const dist = a.distribution.filter((d) => d.recipient || d.date).length;
   return [
     st(s1filled, 5),
-    st((a.opinion ? 1 : 0) + (a.findings.length ? 1 : 0), 2),
+    st((a.opinion ? 1 : 0) + ((a.keyObservations ?? []).length ? 1 : 0), 2),
     st((a.income.some((r) => r.amount !== null) ? 1 : 0) + (a.expenditure.some((r) => r.amount !== null) ? 1 : 0) + (titheFilled ? 1 : 0), 3),
     st(ctrl, a.controls.length),
-    st(a.findings.filter((f) => f.title && f.condition).length, Math.max(1, a.findings.length)),
+    st(findingsView(a).filter((f) => f.title && f.condition && f.needs.length === 0).length, Math.max(1, findingsView(a).length)),
     st(comp, a.compliance.length),
     st((a.opinion ? 1 : 0) + (a.basisForOpinion || a.opinion === 'UNQUALIFIED' ? 1 : 0), 2),
     st(dist, a.distribution.length),
@@ -178,7 +184,6 @@ export function findBrackets(a: Audit): string[] {
   return hits;
 }
 
-export const LIBRARY = OBSERVATIONS;
 
 // ---------- Free-form (pasted) tables ----------
 const isNum = (v: string) => /[0-9]/.test(v) && parseAmount(v) !== null && !/[a-z]{2,}/i.test(v.replace(/ugx|shs?/gi, ''));
@@ -234,8 +239,92 @@ export function fmtCell(v: string, numeric: boolean): string {
   return n === null ? clean(v) : fmtUGX(n);
 }
 
-/** What Section 2.3 prints: the key observations entered, or the findings when none were entered. */
+/** What Section 2.3 prints: the key observations, in order. */
 export function keyObsForReport(a: Audit): KeyObservation[] {
-  if (a.keyObservations?.length) return a.keyObservations;
-  return a.findings.map((f) => ({ id: f.id, title: f.title, condition: f.condition, causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] }));
+  return a.keyObservations ?? [];
 }
+
+/** A Section 5 finding with every field worked out from its 2.3 key observation. */
+export interface FindingView extends Omit<Finding, 'rating'> {
+  rating: Rating;
+  /** The issue was typed in 2.3 (not from the standard list). */
+  customIssue: boolean;
+  /** Items typed in 2.3 that still need their Section 5 wording. */
+  needs: string[];
+  /** Which fields hold Section 5 wording typed by the user (rather than following 2.3). */
+  edited: { condition: boolean; cause: boolean; risk: boolean; action: boolean };
+  /** The 2.3 wording each field falls back to. */
+  from23: { condition: string; cause: string; risk: string; action: string };
+}
+
+export function findingsView(a: Audit): FindingView[] {
+  return (a.keyObservations ?? []).map((k) => {
+    const f = a.findings.find((x) => x.id === k.id) ?? newFinding(k.id);
+    const t = findKeyObs(k.title);
+    const d = t ? KEY_DETAILS[t.title] : undefined;
+    const std = (items: string[], opts: string[]) => items.filter((i) => opts.includes(i));
+    const cus = (items: string[], opts: string[]) => items.filter((i) => !opts.includes(i));
+    const opts = t ?? { causes: [], risks: [], actions: [] };
+    const from23 = {
+      condition: k.condition,
+      cause: std(k.causes, opts.causes).join('\n'),
+      risk: std(k.risks, opts.risks).join('\n'),
+      action: std(k.actions, opts.actions).join('\n'),
+    };
+    const needs: string[] = [];
+    if (!t) {
+      if (!f.area) needs.push('Audit area');
+      if (!f.rating) needs.push('Risk rating');
+    }
+    ([['cause', 'Cause', k.causes, opts.causes], ['risk', 'Risk', k.risks, opts.risks], ['action', 'Action required', k.actions, opts.actions]] as const)
+      .forEach(([key, label, items, o]) => {
+        if (f[key]) return;
+        const c = cus(items, o);
+        if (c.length) c.forEach((x) => needs.push(`${label}: ${x}`));
+        else if (!t && !items.length) needs.push(label);
+      });
+    const rating = (f.rating || d?.rating || 'SIGNIFICANT') as Rating;
+    return {
+      ...f,
+      title: k.title,
+      condition: f.condition || from23.condition,
+      cause: f.cause || from23.cause,
+      risk: f.risk || from23.risk,
+      action: f.action || from23.action,
+      area: f.area || d?.area || '',
+      rating,
+      owner: f.owner || d?.owner || '',
+      due: f.due || DUE_BY_RATING[rating],
+      customIssue: !t,
+      needs,
+      edited: { condition: !!f.condition, cause: !!f.cause, risk: !!f.risk, action: !!f.action },
+      from23,
+    };
+  });
+}
+
+/** Save a Section 5 change for a key observation's finding (creating the detail record if needed). */
+export function patchFinding(a: Audit, id: string, patch: Partial<Finding>): Audit {
+  const exists = a.findings.some((f) => f.id === id);
+  const findings = exists ? a.findings.map((f) => (f.id === id ? { ...f, ...patch } : f)) : [...a.findings, { ...newFinding(id), ...patch }];
+  return { ...a, findings };
+}
+
+/**
+ * Bring an audit saved by an older version up to date: every Section 5 finding must belong to a 2.3 key observation.
+ * Findings that had none become key observations, keeping their wording as the Section 5 text.
+ */
+export function migrate(a: Audit): Audit {
+  const kobs = [...(a.keyObservations ?? [])];
+  for (const f of a.findings) {
+    if (!kobs.some((k) => k.id === f.id)) {
+      kobs.push({ id: f.id, title: f.title, condition: f.condition, causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] });
+    }
+  }
+  const findings = a.findings.filter((f) => kobs.some((k) => k.id === f.id));
+  // "Uganda Union Mission" is no longer part of the report: drop the unused default distribution row.
+  const distribution = a.distribution.filter((d) => !(d.role === 'Uganda Union Mission Auditor' && !d.recipient && !d.date && !d.ack));
+  return { ...a, keyObservations: kobs, findings, distribution };
+}
+
+export const AREA_CHOICES = ['', ...AUDIT_AREAS];

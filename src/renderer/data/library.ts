@@ -171,7 +171,6 @@ export const STANDARDS = [
   'International Standards for the Professional Practice of Internal Auditing, as adopted by ICPAU',
   'Seventh-day Adventist Church Auditing Manual and Accounting Manual',
   'General Conference Working Policy, Sections B and BA',
-  'Uganda Union Mission Manual and Working Policy',
   'Uganda Non-Governmental Organisations Act, 2016',
   'Income Tax Act, Cap. 340',
   'National Social Security Fund Act, Cap. 222',

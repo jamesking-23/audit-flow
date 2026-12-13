@@ -4,7 +4,7 @@ import {
   TextRun, WidthType, PageOrientation,
 } from 'docx';
 import type { Audit } from './model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from './model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from './model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from './data/library';
 
 const BLACK = '000000';
@@ -30,6 +30,14 @@ function cell(text: string, o: { bold?: boolean; right?: boolean; center?: boole
     children: [new Paragraph({ alignment: o.right ? AlignmentType.RIGHT : o.center ? AlignmentType.CENTER : AlignmentType.LEFT, children: [run(text, { bold: o.bold, size: 19 })] })],
   });
 }
+/** A cell for text that may hold several picked items (one per line): several print as bullets. */
+function multi(text: string, o: { width?: number } = {}) {
+  const items = (text ?? '').split('\n').map(clean).filter(Boolean);
+  return new TableCell({
+    borders, width: o.width ? { size: o.width, type: WidthType.PERCENTAGE } : undefined, margins: { top: 40, bottom: 40, left: 80, right: 80 },
+    children: (items.length ? items : ['']).map((x) => new Paragraph({ children: [run(items.filter((y) => !y.startsWith('Responsible:')).length > 1 && !x.startsWith('Responsible:') ? `• ${x}` : x, { size: 19 })] })),
+  });
+}
 const table = (rows: TableRow[]) => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows });
 const row = (cells: TableCell[]) => new TableRow({ children: cells });
 const headRow = (labels: string[], widths?: number[], rightFrom = 99) =>
@@ -48,6 +56,7 @@ function gridTable(g: Grid, totals = false) {
 export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
   const m = a.meta;
   const counts = ratingCounts(a);
+  const fv = findingsView(a);
   const cu = a.custom ?? {};
   const tIn = cu.income ? gridMainTotal(cu.income) : sum(a.income.map((r) => r.amount));
   const tEx = cu.expenditure ? gridMainTotal(cu.expenditure) : sum(a.expenditure.map((r) => r.amount));
@@ -59,15 +68,14 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
 
   // Header block
   body.push(p('CENTRAL UGANDA CONFERENCE', { bold: true, center: true, after: 0 }));
-  body.push(p('SEVENTH-DAY ADVENTIST CHURCH', { bold: true, center: true, after: 0 }));
-  body.push(p('Uganda Union Mission', { center: true, after: 200 }));
+  body.push(p('SEVENTH-DAY ADVENTIST CHURCH', { bold: true, center: true, after: 200 }));
   body.push(p(`INTERNAL AUDIT REPORT${church ? ` — ${church}` : ''}`, { bold: true, center: true, size: 28, after: 200 }));
   body.push(table([
     ['Audit Period', `From ${val(m.periodFrom)} to ${val(m.periodTo)}`],
     ['Report Reference No.', val(m.refNo)],
     ['Prepared by', val(m.preparedBy || m.leadAuditor)],
     ['Addressee', 'Central Uganda Conference Management Committee'],
-    ['Copy to', 'Conference Treasurer | Church Board Chairperson | Uganda Union Mission Auditor'],
+    ['Copy to', 'Conference Treasurer | Church Board Chairperson'],
     ['Report Date', val(m.reportDate)],
     ['Classification', 'CONFIDENTIAL — FOR INTERNAL USE ONLY'],
   ].map(([k, v]) => row([cell(k, { bold: true, width: 30 }), cell(v, { bold: k === 'Classification' })]))));
@@ -102,7 +110,7 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
   body.push(h3('2.2 Summary of Findings by Risk Rating'));
   body.push(table([headRow(['RISK RATING', 'DEFINITION', 'NO. FOUND', 'NO. REPEATED', 'ACTION REQUIRED WITHIN'], [18, 36, 11, 13, 22]),
     ...RATINGS.map((r, i) => row([cell(r.label, { bold: true }), cell(r.definition), cell(String(counts[i].found), { center: true }), cell(String(counts[i].repeated), { center: true }), cell(r.within)])),
-    row([cell('TOTAL', { bold: true }), cell(''), cell(String(a.findings.length), { center: true, bold: true }), cell(String(a.findings.filter((f) => f.repeated).length), { center: true, bold: true }), cell('')])]));
+    row([cell('TOTAL', { bold: true }), cell(''), cell(String(fv.length), { center: true, bold: true }), cell(String(fv.filter((f) => f.repeated).length), { center: true, bold: true }), cell('')])]));
   body.push(h3('2.3 Key Observations'));
   const kobs = keyObsForReport(a);
   if (!kobs.length) body.push(p('No key observations recorded.'));
@@ -158,17 +166,18 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
 
   // Section 5
   body.push(h2('SECTION 5 — DETAILED AUDIT FINDINGS'));
-  if (!a.findings.length) body.push(p('No findings recorded.'));
-  a.findings.forEach((f, i) => {
+  if (!fv.length) body.push(p('No findings recorded.'));
+  fv.forEach((f, i) => {
     body.push(p(`FINDING ${i + 1} | Ref: ${findingRef(a, i)}${f.repeated ? ' | REPEATED' : ''}`, { bold: true, after: 40 }));
     body.push(p(RATINGS.map((r) => `${f.rating === r.id ? '☑' : '☐'} ${r.label}`).join('     ')));
     const rows = [
-      ['Audit Area / Financial Cycle', clean(f.area)], ['Finding Title', clean(f.title)], ['CONDITION', clean(f.condition)],
-      ['CAUSE', clean(f.cause)], ['RISK', clean(f.risk)],
-      ['ACTION REQUIRED', `${clean(f.action)}${clean(f.owner) ? ` Responsible: ${clean(f.owner)}.` : ''}${clean(f.due) ? ` Due: ${clean(f.due)}.` : ''}`],
+      ['Audit Area / Financial Cycle', clean(f.area)], ['Finding Title', clean(f.title)], ['CONDITION', f.condition],
+      ['CAUSE', f.cause], ['RISK', f.risk],
+      ['ACTION REQUIRED', `${f.action}${clean(f.owner) || clean(f.due) ? `\nResponsible: ${clean(f.owner) || '—'}. Due: ${clean(f.due) || '—'}.` : ''}`],
       ...(f.showResponse ? [['AGREED ACTION / MANAGEMENT RESPONSE', clean(f.response) || LINE]] : []),
     ];
-    body.push(table(rows.map(([k, v]) => row([cell(k, { bold: true, width: 28 }), cell(v, { bold: k === 'Finding Title' })]))));
+    const lined = ['CONDITION', 'CAUSE', 'RISK'];
+    body.push(table(rows.map(([k, v]) => row([cell(k, { bold: true, width: 28 }), lined.includes(k) || k === 'ACTION REQUIRED' ? multi(v) : cell(v, { bold: k === 'Finding Title' })]))));
     if (f.showEvidence && cu[`ev:${f.id}`]) {
       body.push(p('EVIDENCE SCHEDULE', { bold: true, after: 40 }));
       body.push(gridTable(cu[`ev:${f.id}`], true));
@@ -180,10 +189,10 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
     }
     body.push(p('', { after: 120 }));
   });
-  if (a.includeMatrix && a.findings.length) {
+  if (a.includeMatrix && fv.length) {
     body.push(h3('Management Response Matrix'));
     body.push(table([headRow(['Audit Observation', 'Risk / Implication', 'Recommendation', 'Agreed Action / Comment'], [25, 25, 25, 25]),
-      ...a.findings.map((f) => row([cell(clean(f.title)), cell(clean(f.risk)), cell(clean(f.action)), cell(clean(f.response))]))]));
+      ...fv.map((f) => row([cell(clean(f.title)), multi(f.risk), multi(f.action), cell(clean(f.response))]))]));
   }
 
   // Section 6

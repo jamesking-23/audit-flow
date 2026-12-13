@@ -1,9 +1,10 @@
 // Audit Flow application shell: title bar, ribbon, File panel, section outline, editor and live A4 preview.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isDesktop, type UpdateStatus, type RecoveryItem } from './api';
-import { blankAudit, newFinding, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, type Audit, type Settings } from './model';
+import { blankAudit, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, findingsView, patchFinding, newKeyObservation, migrate, type Audit, type Settings, type Finding } from './model';
 import { sampleAudit } from './data/sample';
-import { OBSERVATIONS, RATINGS, type Rating } from './data/library';
+import { RATINGS, DUE_BY_RATING, type Rating } from './data/library';
+import { KEY_OBSERVATIONS, KEY_DETAILS } from './data/keyObservations';
 import { Icon } from './components/Icon';
 import { Report } from './components/Report';
 import { Composer } from './components/Composer';
@@ -57,9 +58,9 @@ export function App() {
       setVersion(await api.version());
       const initial = await api.initialFile();
       const saved = initial ? null : ((await api.readAutosave()) as unknown as { audit?: Audit; filePath?: string; dirty?: boolean; savedAt?: string } | null);
-      if (initial) { setAudit(initial.data); setFilePath(initial.path); }
+      if (initial) { setAudit(migrate(initial.data)); setFilePath(initial.path); }
       else if (saved?.audit) {
-        setAudit(saved.audit); setFilePath(saved.filePath ?? null);
+        setAudit(migrate(saved.audit)); setFilePath(saved.filePath ?? null);
         // Work that was never saved to a file is restored and flagged, so nothing is lost after a crash or power cut.
         if (saved.dirty) { setDirty(true); setRecovered(saved.savedAt ?? ''); }
       }
@@ -93,9 +94,10 @@ export function App() {
   }, [settings.autoUpdate]);
 
   useEffect(() => {
-    if (!current && audit.findings[0]) setCurrent(audit.findings[0].id);
-    if (current && !audit.findings.some((f) => f.id === current)) setCurrent(audit.findings[0]?.id ?? null);
-  }, [audit.findings, current]);
+    const ids = (audit.keyObservations ?? []).map((k) => k.id);
+    if (!current && ids[0]) setCurrent(ids[0]);
+    if (current && !ids.includes(current)) setCurrent(ids[0] ?? null);
+  }, [audit.keyObservations, current]);
 
   // ----- file actions -----
   const suggested = (ext: string) => `${clean(audit.meta.churchName) || 'Audit'} ${clean(audit.meta.refNo)}`.trim().replace(/[^\w .-]/g, '') + ext;
@@ -117,19 +119,19 @@ export function App() {
     if (!r?.audit) return;
     if (dirty && !window.confirm('Replace the current work with this earlier version? (The current work is kept in the recovery history.)')) return;
     await api.writeAutosaveSync({ audit, filePath, dirty: true });
-    setAudit(r.audit); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
+    setAudit(migrate(r.audit)); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
     say('Earlier version restored');
   };
   const openLastSaved = async () => {
     if (!filePath) return;
     if (!window.confirm('Open the last saved file and set the recovered changes aside? They stay in File › Recover.')) return;
     const r = await api.openFile(filePath);
-    if (r) { setAudit(r.data); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
+    if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
   };
   const open = async () => {
     if (dirty && !window.confirm('This audit has unsaved changes. Open another audit anyway? (Your changes stay in File › Recover.)')) return;
     const r = await api.openFile();
-    if (r) { setAudit(r.data); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
+    if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
   };
   const newBlank = () => {
     if (dirty && !window.confirm('This audit has unsaved changes. Start a new audit anyway? (Your changes stay in File › Recover.)')) return;
@@ -148,25 +150,29 @@ export function App() {
   };
   const saveSettings = async (s: Settings) => { setSettings(s); await api.writeSettings(s); say('Details saved'); };
 
-  // ----- findings actions -----
-  const addFinding = (o?: (typeof OBSERVATIONS)[number]) => {
-    const f = newFinding(o);
-    update((a) => ({ ...a, findings: [...a.findings, f] }));
-    setCurrent(f.id); setSec('s5'); setOpenSec('s5');
+  // ----- findings actions (each finding belongs to a 2.3 key observation) -----
+  const view = useMemo(() => findingsView(audit), [audit]);
+  const addObservation = (title = '') => {
+    const k = newKeyObservation(title);
+    update((a) => ({ ...a, keyObservations: [...(a.keyObservations ?? []), k] }));
+    setCurrent(k.id); setSec('s2'); setOpenSec('s2');
+    window.setTimeout(() => document.querySelector('.kob:last-of-type')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   };
-  const curIdx = audit.findings.findIndex((f) => f.id === current);
-  const patchCurrent = (patch: Partial<Audit['findings'][number]>) => current && update((a) => ({ ...a, findings: a.findings.map((f) => (f.id === current ? { ...f, ...patch } : f)) }));
+  const curIdx = view.findIndex((f) => f.id === current);
+  const cur = view[curIdx];
+  const patchCurrent = (patch: Partial<Finding>) => current && update((a) => patchFinding(a, current, patch));
   const moveCurrent = (d: number) => {
     if (curIdx < 0) return;
     const j = curIdx + d;
-    if (j < 0 || j >= audit.findings.length) return;
-    update((a) => { const fs = [...a.findings]; [fs[curIdx], fs[j]] = [fs[j], fs[curIdx]]; return { ...a, findings: fs }; });
+    if (j < 0 || j >= view.length) return;
+    update((a) => { const ks = [...(a.keyObservations ?? [])]; [ks[curIdx], ks[j]] = [ks[j], ks[curIdx]]; return { ...a, keyObservations: ks }; });
   };
   const deleteCurrent = () => {
     if (curIdx < 0) return;
-    if (!window.confirm(`Delete finding ${curIdx + 1}: ${audit.findings[curIdx].title || 'untitled'}?`)) return;
-    update((a) => ({ ...a, findings: a.findings.filter((f) => f.id !== current) }));
+    if (!window.confirm(`Delete finding ${curIdx + 1}: ${cur.title || 'untitled'}? It is removed from 2.3 as well.`)) return;
+    update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((k) => k.id !== current), findings: a.findings.filter((f) => f.id !== current) }));
   };
+  const openFinding = (id: string) => { setCurrent(id); setSec('s5'); setOpenSec('s5'); };
 
   // ----- keyboard shortcuts -----
   useEffect(() => {
@@ -209,20 +215,20 @@ export function App() {
       ] },
     ],
     [
-      { name: 'Compose', btns: [{ icon: 'new', label: 'New finding', run: () => addFinding() }, { icon: 'book', label: 'Library', run: () => setLibrary(true) }] },
+      { name: 'Compose', btns: [{ icon: 'new', label: 'New issue', run: () => addObservation() }, { icon: 'book', label: 'Library', run: () => setLibrary(true) }] },
       { name: 'Rating', btns: RATINGS.map((r) => ({
         icon: { CRITICAL: 'crit', SIGNIFICANT: 'sig', MODERATE: 'mod', MINOR: 'adv' }[r.id],
         label: r.short.replace('Minor / ', ''), color: r.id === 'CRITICAL' ? '#8A1C1C' : r.id === 'SIGNIFICANT' ? '#9A4A0A' : undefined,
-        on: audit.findings[curIdx]?.rating === r.id, disabled: curIdx < 0,
-        run: () => patchCurrent({ rating: r.id as Rating, due: { CRITICAL: '7 days', SIGNIFICANT: '30 days', MODERATE: '90 days', MINOR: 'Next audit cycle' }[r.id] }),
+        on: cur?.rating === r.id, disabled: curIdx < 0,
+        run: () => patchCurrent({ rating: r.id as Rating, due: DUE_BY_RATING[r.id as Rating] }),
       })) },
       { name: 'Extras', btns: [
-        { icon: 'clip', label: 'Evidence', on: audit.findings[curIdx]?.showEvidence, disabled: curIdx < 0, run: () => patchCurrent({ showEvidence: !audit.findings[curIdx]?.showEvidence }) },
-        { icon: 'chat', label: 'Response', on: audit.findings[curIdx]?.showResponse, disabled: curIdx < 0, run: () => patchCurrent({ showResponse: !audit.findings[curIdx]?.showResponse }) },
+        { icon: 'clip', label: 'Evidence', on: cur?.showEvidence, disabled: curIdx < 0, run: () => { patchCurrent({ showEvidence: !cur?.showEvidence }); setSec('s5'); } },
+        { icon: 'chat', label: 'Response', on: cur?.showResponse, disabled: curIdx < 0, run: () => { patchCurrent({ showResponse: !cur?.showResponse }); setSec('s5'); } },
       ] },
       { name: 'Arrange', btns: [
         { icon: 'up', label: 'Move up', disabled: curIdx <= 0, run: () => moveCurrent(-1) },
-        { icon: 'down', label: 'Move down', disabled: curIdx < 0 || curIdx >= audit.findings.length - 1, run: () => moveCurrent(1) },
+        { icon: 'down', label: 'Move down', disabled: curIdx < 0 || curIdx >= view.length - 1, run: () => moveCurrent(1) },
         { icon: 'trash', label: 'Delete', disabled: curIdx < 0, run: deleteCurrent },
       ] },
     ],
@@ -317,7 +323,7 @@ export function App() {
           <div className="muted small">Report outline · {pct}% complete</div>
           <div className="progress"><div style={{ width: `${pct}%` }} /></div>
           {SECTIONS.map((s, i) => {
-            const kids = s.id === 's5' ? audit.findings.map((f, j) => ({ id: f.id, label: `F${String(j + 1).padStart(3, '0')} ${f.title || 'Untitled'}` })) : s.kids.map((k) => ({ id: '', label: k }));
+            const kids = s.id === 's5' ? view.map((f, j) => ({ id: f.id, label: `F${String(j + 1).padStart(3, '0')} ${f.title || 'Untitled'}` })) : s.kids.map((k) => ({ id: '', label: k }));
             const isOpen = openSec === s.id;
             return (
               <div key={s.id}>
@@ -338,10 +344,10 @@ export function App() {
 
         <main className="editor">
           {sec === 's1' && <Section1 audit={audit} update={update} />}
-          {sec === 's2' && <Section2 audit={audit} update={update} />}
+          {sec === 's2' && <Section2 audit={audit} update={update} openFinding={openFinding} />}
           {sec === 's3' && <Section3 audit={audit} update={update} />}
           {sec === 's4' && <Section4 audit={audit} update={update} />}
-          {sec === 's5' && <Composer audit={audit} update={update} current={current} setCurrent={setCurrent} />}
+          {sec === 's5' && <Composer audit={audit} update={update} current={current} setCurrent={setCurrent} goTo23={() => { setSec('s2'); setOpenSec('s2'); }} />}
           {sec === 's6' && <Section6 audit={audit} update={update} />}
           {sec === 's7' && <Section7 audit={audit} update={update} />}
           {sec === 's8' && <Section8 audit={audit} update={update} />}
@@ -366,7 +372,7 @@ export function App() {
 
       <footer className="statusbar">
         <span>{isDesktop ? 'Offline · autosaved' : 'Preview mode'}</span>
-        <span>{audit.findings.length} finding{audit.findings.length === 1 ? '' : 's'}</span>
+        <span>{view.length} finding{view.length === 1 ? '' : 's'}</span>
         <span>Version {version}</span>
         <div className="grow" />
         {upd.state === 'ready' && <button className="link-btn" onClick={() => setBackstage('updates')}>Update ready, restart to install</button>}
@@ -383,12 +389,12 @@ export function App() {
       {library && (
         <div className="modal-backdrop" onMouseDown={() => setLibrary(false)}>
           <div className="modal wide" role="dialog" aria-label="Audit library" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-head"><Icon name="book" color="#fff" /><span>CUC audit library</span><div className="grow" /><button className="icon-btn light" aria-label="Close" onClick={() => setLibrary(false)}><Icon name="close" size={18} color="#fff" /></button></div>
+            <div className="modal-head"><Icon name="book" color="#fff" /><span>Key observations library</span><div className="grow" /><button className="icon-btn light" aria-label="Close" onClick={() => setLibrary(false)}><Icon name="close" size={18} color="#fff" /></button></div>
             <div className="modal-body lib">
-              {OBSERVATIONS.map((o) => (
-                <button key={o.title} className="lib-item" onClick={() => { addFinding(o); setLibrary(false); }}>
-                  <span className={`dot r-${o.rating.toLowerCase()}`} />
-                  <span className="grow"><b>{o.title}</b><span className="muted small block">{o.area} · {RATINGS.find((r) => r.id === o.rating)?.short}</span></span>
+              {KEY_OBSERVATIONS.map((o) => (
+                <button key={o.title} className="lib-item" onClick={() => { addObservation(o.title); setLibrary(false); }}>
+                  <span className={`dot r-${KEY_DETAILS[o.title].rating.toLowerCase()}`} />
+                  <span className="grow"><b>{o.title}</b><span className="muted small block">{KEY_DETAILS[o.title].area} · {RATINGS.find((r) => r.id === KEY_DETAILS[o.title].rating)?.short}</span></span>
                   <span className="btn sm">Insert</span>
                 </button>
               ))}
@@ -449,7 +455,7 @@ function Backstage(props: {
         {page === 'info' && (
           <div className="bs-cards">
             <Card title="This audit" text={`${clean(audit.meta.churchName) || 'Untitled'} · ${clean(audit.meta.refNo) || 'no reference yet'}`} />
-            <Card title="Findings" text={`${audit.findings.length} recorded`} />
+            <Card title="Findings" text={`${findingsView(audit).length} recorded`} />
             <Card title="Saved at" text={props.filePath || 'Not saved to a file yet (autosaved in Audit Flow)'} />
             <Card title="Classification" text="Confidential — for internal use only" />
           </div>
@@ -481,7 +487,7 @@ function Backstage(props: {
         {page === 'about' && (
           <div className="bs-text">
             <p><b>Audit Flow</b> version {version}</p>
-            <p>Internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church (Uganda Union Mission). Works fully offline; your audits are saved only on this computer.</p>
+            <p>Internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church. Works fully offline; your audits are saved only on this computer.</p>
             <p className="muted">Shortcuts: Ctrl+S save · Ctrl+Shift+S save as · Ctrl+O open · Ctrl+P print.</p>
           </div>
         )}

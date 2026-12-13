@@ -1,5 +1,7 @@
 // Section 2.3 Key Observations: the standard list, each with its own possible causes, risks and actions.
 
+import type { Rating } from './library';
+
 export interface KeyObsTemplate { title: string; causes: string[]; risks: string[]; actions: string[] }
 
 export const KEY_OBSERVATIONS: KeyObsTemplate[] = [
@@ -247,3 +249,20 @@ export const KEY_OBSERVATIONS: KeyObsTemplate[] = [
 ];
 
 export const findKeyObs = (title: string) => KEY_OBSERVATIONS.find((k) => k.title.toLowerCase() === title.trim().toLowerCase());
+
+/** The extra Section 5 detail for each standard key observation. */
+export const KEY_DETAILS: Record<string, { area: string; rating: Rating; owner: string }> = {
+  'No Financial Statement Prepared': { area: 'Books of Account & Record Keeping', rating: 'MODERATE', owner: 'Church Treasurer' },
+  'Irregular Banking of Finances': { area: 'Bank & Cash Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Custody of Unbanked Cash Not Satisfactory': { area: 'Cash & Collections Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
+  'Supervision of Treasury Not Satisfactory': { area: 'Governance & Oversight', rating: 'SIGNIFICANT', owner: 'Board Chairperson' },
+  'Payment Vouchers Lack Supporting Documentation': { area: 'Expenditure & Payment Processing', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Lack of Cheque Payment Vouchers': { area: 'Expenditure & Payment Processing', rating: 'MODERATE', owner: 'Church Treasurer' },
+  'Bank Reconciliation Not Prepared Timely': { area: 'Bank & Cash Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'No Budget Prepared': { area: 'Budgeting & Planning', rating: 'MODERATE', owner: 'Finance Committee' },
+  'No Budget Management': { area: 'Budgeting & Planning', rating: 'MODERATE', owner: 'Finance Committee' },
+  'No Ledger Books Prepared During the Period': { area: 'Books of Account & Record Keeping', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Filing System Needs to Be Improved': { area: 'Books of Account & Record Keeping', rating: 'MINOR', owner: 'Church Clerk' },
+  'Absence of Finance Committee': { area: 'Governance & Oversight', rating: 'MODERATE', owner: 'Board Chairperson' },
+  'Timely Reporting to Stakeholders Not Sufficient': { area: 'Governance & Member Accountability', rating: 'MODERATE', owner: 'Church Treasurer' },
+};

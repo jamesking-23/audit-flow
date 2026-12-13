@@ -2,7 +2,7 @@
 // blank fields print as clean lines. Used for the live preview, printing and PDF.
 import type { ReactNode } from 'react';
 import type { Audit } from '../model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from '../model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from '../model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 
 const Blank = ({ w = 120 }: { w?: number }) => <span className="r-blank" style={{ width: w }} />;
@@ -24,6 +24,13 @@ export function GridTable({ grid, totals }: { grid: Grid; totals?: boolean }) {
   );
 }
 
+/** Text that may hold several picked items (one per line): one line prints as is, several as bullets. */
+function Lines({ text }: { text: string }) {
+  const items = (text ?? '').split('\n').map(clean).filter(Boolean);
+  if (items.length <= 1) return <>{items[0] ?? ''}</>;
+  return <>{items.map((x, i) => <div key={i} className="r-obs-item">• {x}</div>)}</>;
+}
+
 function H({ children }: { children: ReactNode }) { return <h2 className="r-h2">{children}</h2>; }
 function H3({ children }: { children: ReactNode }) { return <h3 className="r-h3">{children}</h3>; }
 
@@ -36,6 +43,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
   const tCol = sum(audit.tithe.map((r) => r.collected));
   const tRem = sum(audit.tithe.map((r) => r.remitted));
   const counts = ratingCounts(audit);
+  const fv = findingsView(audit);
   const opinion = OPINIONS.find((o) => o.id === audit.opinion);
   const at = (id: string) => (sectionId === id ? 'r-focus' : undefined);
 
@@ -45,7 +53,6 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       <section className={at('header')} data-sec="header">
         <div className="r-center r-bold">CENTRAL UGANDA CONFERENCE</div>
         <div className="r-center r-bold">SEVENTH-DAY ADVENTIST CHURCH</div>
-        <div className="r-center">Uganda Union Mission</div>
         <div className="r-title">INTERNAL AUDIT REPORT{church ? ` — ${church}` : ''}</div>
         <table className="r-table r-meta">
           <tbody>
@@ -53,7 +60,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             <tr><th>Report Reference No.</th><td><V v={m.refNo} /></td></tr>
             <tr><th>Prepared by</th><td><V v={m.preparedBy || m.leadAuditor} w={200} /></td></tr>
             <tr><th>Addressee</th><td>Central Uganda Conference Management Committee</td></tr>
-            <tr><th>Copy to</th><td>Conference Treasurer | Church Board Chairperson | Uganda Union Mission Auditor</td></tr>
+            <tr><th>Copy to</th><td>Conference Treasurer | Church Board Chairperson</td></tr>
             <tr><th>Report Date</th><td><V v={m.reportDate} /></td></tr>
             <tr><th>Classification</th><td className="r-bold">CONFIDENTIAL — FOR INTERNAL USE ONLY</td></tr>
           </tbody>
@@ -104,7 +111,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
           <thead><tr><th>RISK RATING</th><th>DEFINITION</th><th className="c">NO. FOUND</th><th className="c">NO. REPEATED</th><th>ACTION REQUIRED WITHIN</th></tr></thead>
           <tbody>
             {RATINGS.map((r, i) => <tr key={r.id}><td className="r-bold">{r.label}</td><td>{r.definition}</td><td className="c">{counts[i].found}</td><td className="c">{counts[i].repeated}</td><td>{r.within}</td></tr>)}
-            <tr><td className="r-bold">TOTAL</td><td /><td className="c r-bold">{audit.findings.length}</td><td className="c r-bold">{audit.findings.filter((f) => f.repeated).length}</td><td /></tr>
+            <tr><td className="r-bold">TOTAL</td><td /><td className="c r-bold">{fv.length}</td><td className="c r-bold">{fv.filter((f) => f.repeated).length}</td><td /></tr>
           </tbody>
         </table>
         <H3>2.3 Key Observations</H3>
@@ -182,8 +189,8 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       {/* Section 5 */}
       <section className={at('s5')} data-sec="s5">
         <H>SECTION 5 — DETAILED AUDIT FINDINGS</H>
-        {audit.findings.length === 0 && <p>No findings recorded.</p>}
-        {audit.findings.map((f, i) => (
+        {fv.length === 0 && <p>No findings recorded.</p>}
+        {fv.map((f, i) => (
           <div key={f.id} className={`r-finding ${sectionId === f.id ? 'r-focus' : ''}`}>
             <div className="r-bold">FINDING {i + 1} | Ref: {findingRef(audit, i)}{f.repeated ? ' | REPEATED' : ''}</div>
             <div className="r-ratings">{RATINGS.map((r) => <span key={r.id}><Box on={f.rating === r.id} /> {r.label}</span>)}</div>
@@ -191,10 +198,10 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
               <tbody>
                 <tr><th style={{ width: '26%' }}>Audit Area / Financial Cycle</th><td>{clean(f.area)}</td></tr>
                 <tr><th>Finding Title</th><td className="r-bold">{clean(f.title)}</td></tr>
-                <tr><th>CONDITION</th><td>{clean(f.condition)}</td></tr>
-                <tr><th>CAUSE</th><td>{clean(f.cause)}</td></tr>
-                <tr><th>RISK</th><td>{clean(f.risk)}</td></tr>
-                <tr><th>ACTION REQUIRED</th><td>{clean(f.action)}{clean(f.owner) && <> Responsible: {clean(f.owner)}.</>}{clean(f.due) && <> Due: {clean(f.due)}.</>}</td></tr>
+                <tr><th>CONDITION</th><td><Lines text={f.condition} /></td></tr>
+                <tr><th>CAUSE</th><td><Lines text={f.cause} /></td></tr>
+                <tr><th>RISK</th><td><Lines text={f.risk} /></td></tr>
+                <tr><th>ACTION REQUIRED</th><td><Lines text={f.action} />{clean(f.owner) && <> Responsible: {clean(f.owner)}.</>}{clean(f.due) && <> Due: {clean(f.due)}.</>}</td></tr>
                 {f.showResponse && <tr><th>AGREED ACTION / MANAGEMENT RESPONSE</th><td>{clean(f.response) || <Blank w={260} />}</td></tr>}
               </tbody>
             </table>
@@ -211,12 +218,12 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             )}
           </div>
         ))}
-        {audit.includeMatrix && audit.findings.length > 0 && (
+        {audit.includeMatrix && fv.length > 0 && (
           <>
             <H3>Management Response Matrix</H3>
             <table className="r-table">
               <thead><tr><th>Audit Observation</th><th>Risk / Implication</th><th>Recommendation</th><th>Agreed Action / Comment</th></tr></thead>
-              <tbody>{audit.findings.map((f) => <tr key={f.id}><td>{clean(f.title)}</td><td>{clean(f.risk)}</td><td>{clean(f.action)}</td><td>{clean(f.response)}</td></tr>)}</tbody>
+              <tbody>{fv.map((f) => <tr key={f.id}><td>{clean(f.title)}</td><td><Lines text={f.risk} /></td><td><Lines text={f.action} /></td><td>{clean(f.response)}</td></tr>)}</tbody>
             </table>
           </>
         )}

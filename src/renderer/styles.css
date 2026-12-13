@@ -205,14 +205,24 @@ textarea.input { line-height: 1.45; }
 
 .print-only { display: none; }
 
-@page { size: A4; margin: 0; }
+/* Printed pages: every page gets top, bottom and side margins (not just the first). */
+@page { size: A4; margin: 20mm 17mm 20mm 17mm; }
 @media print {
   html, body, #root { height: auto; background: #fff; }
   .app { display: block; height: auto; overflow: visible; }
   .app > *:not(.print-only) { display: none !important; }
   .print-only { display: block; }
-  .print-only .report { box-shadow: none; padding: 15mm 16mm; }
+  .print-only .report { box-shadow: none; padding: 0; }
 }
+
+/* Section 5 links to 2.3 */
+.needs { background: #FFF6DB; border: 1px solid #E8D59A; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.needs ul { margin: 6px 0 0; padding-left: 18px; }
+.needs-dot { width: 7px; height: 7px; border-radius: 4px; background: #C9822B; display: inline-block; }
+.needs-note { font-size: 12px; color: #8A5A00; background: #FFF6DB; border-radius: 10px; padding: 2px 8px; }
+.tag { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; }
+.tag.own { color: var(--navy); background: var(--navy-soft); border-color: #B8C8DC; }
+.link-btn.plain { background: transparent; padding: 0 2px; text-decoration: underline; }
 
 /* Pasted (free-form) tables */
 .grid-table th { padding: 3px 4px; }

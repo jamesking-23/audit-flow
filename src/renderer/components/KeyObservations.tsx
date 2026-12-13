@@ -1,7 +1,7 @@
 // Section 2.3 Key Observations editor: pick an observation, then tap one or more causes, risks and actions.
 import { useEffect, useRef, useState } from 'react';
 import type { Audit, KeyObservation } from '../model';
-import { uid } from '../model';
+import { newKeyObservation, findingsView } from '../model';
 import { KEY_OBSERVATIONS, findKeyObs } from '../data/keyObservations';
 import { Area } from './ui';
 import { Icon } from './Icon';
@@ -9,15 +9,16 @@ import { Icon } from './Icon';
 type Upd = (fn: (a: Audit) => Audit) => void;
 const CUSTOM = '__custom__';
 
-export function KeyObservationsEditor({ audit, update }: { audit: Audit; update: Upd }) {
+export function KeyObservationsEditor({ audit, update, openFinding }: { audit: Audit; update: Upd; openFinding: (id: string) => void }) {
   const list = audit.keyObservations ?? [];
   const setList = (next: KeyObservation[]) => update((a) => ({ ...a, keyObservations: next }));
   const patch = (id: string, p: Partial<KeyObservation>) => setList(list.map((k) => (k.id === id ? { ...k, ...p } : k)));
-  const add = () => setList([...list, { id: uid(), title: '', condition: '', causes: [], risks: [], actions: [] }]);
-  const fromFindings = () => {
-    if (list.length && !window.confirm('Replace the key observations with the Section 5 findings?')) return;
-    setList(audit.findings.map((f) => ({ id: uid(), title: f.title, condition: f.condition, causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] })));
+  const add = () => setList([...list, newKeyObservation()]);
+  const remove = (id: string, n: number) => {
+    if (!window.confirm(`Delete key observation ${n}? Its Section 5 finding is deleted too.`)) return;
+    update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((x) => x.id !== id), findings: a.findings.filter((f) => f.id !== id) }));
   };
+  const needs = Object.fromEntries(findingsView(audit).map((f) => [f.id, f.needs.length]));
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= list.length) return;
@@ -27,7 +28,7 @@ export function KeyObservationsEditor({ audit, update }: { audit: Audit; update:
   return (
     <div className="kobs">
       {list.length === 0 && (
-        <p className="muted">No key observations entered yet, so the report lists the Section 5 findings here. Add observations to write this section yourself.</p>
+        <p className="muted">Enter each issue here once. Section 5 then fills itself with the detailed finding, adding the audit area, risk rating, owner and due date.</p>
       )}
       {list.map((k, i) => (
         <div key={k.id} className="card kob">
@@ -36,7 +37,7 @@ export function KeyObservationsEditor({ audit, update }: { audit: Audit; update:
             <TitlePick value={k.title} onChange={(title) => patch(k.id, { title })} />
             <button className="icon-btn" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" size={16} /></button>
             <button className="icon-btn" aria-label="Move down" disabled={i === list.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={16} /></button>
-            <button className="icon-btn" aria-label="Delete observation" onClick={() => { if (window.confirm(`Delete key observation ${i + 1}?`)) setList(list.filter((x) => x.id !== k.id)); }}><Icon name="trash" size={16} /></button>
+            <button className="icon-btn" aria-label="Delete observation" onClick={() => remove(k.id, i + 1)}><Icon name="trash" size={16} /></button>
           </div>
           <label className="field"><span className="field-label">Condition</span>
             <Area rows={2} value={k.condition} onChange={(condition) => patch(k.id, { condition })} placeholder="What was observed" />
@@ -44,11 +45,14 @@ export function KeyObservationsEditor({ audit, update }: { audit: Audit; update:
           <MultiPick label="Cause" options={findKeyObs(k.title)?.causes ?? []} value={k.causes} onChange={(causes) => patch(k.id, { causes })} />
           <MultiPick label="Risk" options={findKeyObs(k.title)?.risks ?? []} value={k.risks} onChange={(risks) => patch(k.id, { risks })} />
           <MultiPick label="Action required" options={findKeyObs(k.title)?.actions ?? []} value={k.actions} onChange={(actions) => patch(k.id, { actions })} />
+          <div className="row">
+            <button className="btn ghost sm" onClick={() => openFinding(k.id)}><Icon name="table" size={15} />Section 5 detail · F{String(i + 1).padStart(3, '0')}</button>
+            {needs[k.id] > 0 && <span className="needs-note">{needs[k.id]} item{needs[k.id] > 1 ? 's' : ''} to type in Section 5</span>}
+          </div>
         </div>
       ))}
       <div className="row">
         <button className="btn primary" onClick={add}><Icon name="new" size={16} color="#fff" />Add key observation</button>
-        {audit.findings.length > 0 && <button className="btn" onClick={fromFindings}>Copy from Section 5 findings</button>}
       </div>
     </div>
   );
