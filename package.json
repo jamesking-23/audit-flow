@@ -1,0 +1,85 @@
+{
+  "name": "audit-flow",
+  "productName": "Audit Flow",
+  "version": "0.1.0",
+  "description": "Offline internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church",
+  "author": "Central Uganda Conference — Internal Audit",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "preview": "node scripts/build.mjs && node scripts/serve.mjs",
+    "dist": "npm run build && electron-builder --win --publish never",
+    "release": "npm run build && electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "docx": "^9.5.0",
+    "electron-updater": "^6.6.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.5"
+  },
+  "build": {
+    "appId": "org.cuc.auditflow",
+    "productName": "Audit Flow",
+    "copyright": "Central Uganda Conference of the Seventh-day Adventist Church",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "auditflow",
+        "name": "Audit Flow report",
+        "description": "Audit Flow internal audit report",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Audit Flow",
+      "artifactName": "AuditFlow-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "AuditFlow-Portable-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "jamesking-23",
+        "repo": "audit-flow",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

@@ -1,0 +1,500 @@
+// Audit Flow application shell: title bar, ribbon, File panel, section outline, editor and live A4 preview.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, isDesktop, type UpdateStatus } from './api';
+import { blankAudit, newFinding, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, type Audit, type Settings } from './model';
+import { sampleAudit } from './data/sample';
+import { OBSERVATIONS, RATINGS, type Rating } from './data/library';
+import { Icon } from './components/Icon';
+import { Report } from './components/Report';
+import { Composer } from './components/Composer';
+import { Section1, Section2, Section3, Section4, Section6, Section7, Section8 } from './components/Sections';
+import { buildDocx } from './exportDocx';
+
+const SECTIONS = [
+  { id: 's1', label: '1 Engagement details', kids: ['Header block', '1.1 Standards & basis', '1.2 Scope'] },
+  { id: 's2', label: '2 Executive summary', kids: ['2.1 Opinion', '2.2 By risk rating', '2.3 Key observations'] },
+  { id: 's3', label: '3 Financial overview', kids: ['3.1 Income', '3.2 Expenditure', '3.3 Tithe remittance'] },
+  { id: 's4', label: '4 Internal controls', kids: [] },
+  { id: 's5', label: '5 Detailed findings', kids: [] },
+  { id: 's6', label: '6 Compliance checklist', kids: [] },
+  { id: 's7', label: '7 Opinion & signatures', kids: ['7.1 Management responsibility', '7.2 Opinion', '7.3 Signatures'] },
+  { id: 's8', label: '8 Distribution log', kids: [] },
+];
+const TABS = ['File', 'Home', 'Findings', 'Tables', 'Review', 'Export'] as const;
+type FilePage = 'info' | 'new' | 'open' | 'save' | 'print' | 'export' | 'details' | 'updates' | 'about';
+
+export function App() {
+  const [audit, setAudit] = useState<Audit>(() => blankAudit());
+  const [filePath, setFilePath] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [tab, setTab] = useState(2);
+  const [backstage, setBackstage] = useState<FilePage | null>(null);
+  const [sec, setSec] = useState('s5');
+  const [openSec, setOpenSec] = useState<string | null>('s5');
+  const [current, setCurrent] = useState<string | null>(null);
+  const [zoomSet, setZoom] = useState<number | null>(null);
+  const [fit, setFit] = useState(100);
+  const [showPreview, setShowPreview] = useState(true);
+  const [toast, setToast] = useState('');
+  const [review, setReview] = useState<string[] | null>(null);
+  const [library, setLibrary] = useState(false);
+  const [version, setVersion] = useState('');
+  const [upd, setUpd] = useState<UpdateStatus>({ state: 'idle' });
+  const [ready, setReady] = useState(false);
+
+  const update = useCallback((fn: (a: Audit) => Audit) => { setAudit(fn); setDirty(true); }, []);
+  const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
+
+  // ----- start-up: settings, file passed on launch, or the last autosave -----
+  useEffect(() => {
+    (async () => {
+      const s = { ...DEFAULT_SETTINGS, ...((await api.readSettings()) ?? {}) };
+      setSettings(s);
+      setVersion(await api.version());
+      const initial = await api.initialFile();
+      const saved = initial ? null : ((await api.readAutosave()) as unknown as { audit?: Audit; filePath?: string } | null);
+      if (initial) { setAudit(initial.data); setFilePath(initial.path); }
+      else if (saved?.audit) { setAudit(saved.audit); setFilePath(saved.filePath ?? null); }
+      else { setAudit(blankAudit(s)); setBackstage('new'); }
+      setReady(true);
+    })();
+    return api.onUpdate(setUpd);
+  }, []);
+
+  // Autosave every change to the app's own folder, so nothing is lost if the PC switches off.
+  useEffect(() => {
+    if (!ready) return;
+    const t = window.setTimeout(() => api.writeAutosave({ audit, filePath }), 800);
+    return () => window.clearTimeout(t);
+  }, [audit, filePath, ready]);
+
+  // Check for updates whenever the PC comes back online (if automatic updates are on).
+  useEffect(() => {
+    const on = () => { if (settings.autoUpdate) api.checkUpdates(); };
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
+  }, [settings.autoUpdate]);
+
+  useEffect(() => {
+    if (!current && audit.findings[0]) setCurrent(audit.findings[0].id);
+    if (current && !audit.findings.some((f) => f.id === current)) setCurrent(audit.findings[0]?.id ?? null);
+  }, [audit.findings, current]);
+
+  // ----- file actions -----
+  const suggested = (ext: string) => `${clean(audit.meta.churchName) || 'Audit'} ${clean(audit.meta.refNo)}`.trim().replace(/[^\w .-]/g, '') + ext;
+  const save = async (as = false) => {
+    const r = await api.saveFile({ data: audit, path: as ? undefined : filePath ?? undefined, suggestedName: suggested('.auditflow') });
+    if (r) { setFilePath(r.path); setDirty(false); say('Saved'); setBackstage(null); }
+  };
+  const open = async () => {
+    const r = await api.openFile();
+    if (r) { setAudit(r.data); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
+  };
+  const newBlank = () => {
+    setAudit(blankAudit(settings)); setFilePath(null); setDirty(false); setCurrent(null); setSec('s1'); setOpenSec('s1'); setBackstage(null);
+    if (settings.refPrefix) { const s = { ...settings, nextRefNo: settings.nextRefNo + 1 }; setSettings(s); api.writeSettings(s); }
+  };
+  const newSample = () => { setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
+  const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
+  const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf')); if (r) say('PDF saved'); };
+  const word = async () => {
+    const bytes = await buildDocx(audit);
+    const r = await api.exportBytes({ bytes, suggestedName: suggested('.docx'), ext: 'docx', label: 'Word document' });
+    if (r) { say('Word document saved'); setBackstage(null); }
+  };
+  const saveSettings = async (s: Settings) => { setSettings(s); await api.writeSettings(s); say('Details saved'); };
+
+  // ----- findings actions -----
+  const addFinding = (o?: (typeof OBSERVATIONS)[number]) => {
+    const f = newFinding(o);
+    update((a) => ({ ...a, findings: [...a.findings, f] }));
+    setCurrent(f.id); setSec('s5'); setOpenSec('s5');
+  };
+  const curIdx = audit.findings.findIndex((f) => f.id === current);
+  const patchCurrent = (patch: Partial<Audit['findings'][number]>) => current && update((a) => ({ ...a, findings: a.findings.map((f) => (f.id === current ? { ...f, ...patch } : f)) }));
+  const moveCurrent = (d: number) => {
+    if (curIdx < 0) return;
+    const j = curIdx + d;
+    if (j < 0 || j >= audit.findings.length) return;
+    update((a) => { const fs = [...a.findings]; [fs[curIdx], fs[j]] = [fs[j], fs[curIdx]]; return { ...a, findings: fs }; });
+  };
+  const deleteCurrent = () => {
+    if (curIdx < 0) return;
+    if (!window.confirm(`Delete finding ${curIdx + 1}: ${audit.findings[curIdx].title || 'untitled'}?`)) return;
+    update((a) => ({ ...a, findings: a.findings.filter((f) => f.id !== current) }));
+  };
+
+  // ----- keyboard shortcuts -----
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!e.ctrlKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 's') { e.preventDefault(); save(e.shiftKey); }
+      else if (key === 'o') { e.preventDefault(); open(); }
+      else if (key === 'p') { e.preventDefault(); print(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const zoom = zoomSet ?? fit;
+  const status = useMemo(() => sectionStatus(audit), [audit]);
+  const pct = Math.round((status.reduce((x, y) => x + y, 0) / 16) * 100);
+
+  // ----- ribbon content -----
+  type Btn = { icon: string; label: string; run: () => void; color?: string; on?: boolean; disabled?: boolean };
+  const tableSection = ['s1', 's3', 's4', 's6', 's8'].includes(sec);
+  const clickPaste = () => {
+    const btn = document.querySelector<HTMLButtonElement>('.editor .table-tools .btn');
+    if (btn) btn.click(); else say('Open a section with a table first (1, 3, 4, 6 or 8)');
+  };
+  const clickAddRow = () => {
+    const btns = document.querySelectorAll<HTMLButtonElement>('.editor .table-tools .btn');
+    if (btns[1]) btns[1].click(); else say('Open a section with a table first');
+  };
+  const groups: { name: string; btns: Btn[] }[][] = [
+    [],
+    [
+      { name: 'Clipboard', btns: [{ icon: 'grid', label: 'From Excel', run: clickPaste, disabled: !tableSection && sec !== 's5' }] },
+      { name: 'Report', btns: [{ icon: 'heading', label: 'Header', run: () => { setSec('s1'); setOpenSec('s1'); } }, { icon: 'hash', label: 'Ref no.', run: () => { setSec('s1'); setOpenSec('s1'); } }] },
+      { name: 'View', btns: [
+        { icon: 'eye', label: showPreview ? 'Hide preview' : 'Show preview', run: () => setShowPreview(!showPreview), on: showPreview },
+        { icon: 'grid', label: 'Fit page', run: () => setZoom(null), on: zoomSet === null },
+        { icon: 'zoomOut', label: 'Zoom out', run: () => setZoom(Math.max(40, zoom - 10)) },
+        { icon: 'zoomIn', label: 'Zoom in', run: () => setZoom(Math.min(160, zoom + 10)) },
+      ] },
+    ],
+    [
+      { name: 'Compose', btns: [{ icon: 'new', label: 'New finding', run: () => addFinding() }, { icon: 'book', label: 'Library', run: () => setLibrary(true) }] },
+      { name: 'Rating', btns: RATINGS.map((r) => ({
+        icon: { CRITICAL: 'crit', SIGNIFICANT: 'sig', MODERATE: 'mod', MINOR: 'adv' }[r.id],
+        label: r.short.replace('Minor / ', ''), color: r.id === 'CRITICAL' ? '#8A1C1C' : r.id === 'SIGNIFICANT' ? '#9A4A0A' : undefined,
+        on: audit.findings[curIdx]?.rating === r.id, disabled: curIdx < 0,
+        run: () => patchCurrent({ rating: r.id as Rating, due: { CRITICAL: '7 days', SIGNIFICANT: '30 days', MODERATE: '90 days', MINOR: 'Next audit cycle' }[r.id] }),
+      })) },
+      { name: 'Extras', btns: [
+        { icon: 'clip', label: 'Evidence', on: audit.findings[curIdx]?.showEvidence, disabled: curIdx < 0, run: () => patchCurrent({ showEvidence: !audit.findings[curIdx]?.showEvidence }) },
+        { icon: 'chat', label: 'Response', on: audit.findings[curIdx]?.showResponse, disabled: curIdx < 0, run: () => patchCurrent({ showResponse: !audit.findings[curIdx]?.showResponse }) },
+      ] },
+      { name: 'Arrange', btns: [
+        { icon: 'up', label: 'Move up', disabled: curIdx <= 0, run: () => moveCurrent(-1) },
+        { icon: 'down', label: 'Move down', disabled: curIdx < 0 || curIdx >= audit.findings.length - 1, run: () => moveCurrent(1) },
+        { icon: 'trash', label: 'Delete', disabled: curIdx < 0, run: deleteCurrent },
+      ] },
+    ],
+    [
+      { name: 'Excel', btns: [{ icon: 'grid', label: 'Paste table', run: clickPaste, disabled: !tableSection && sec !== 's5' }] },
+      { name: 'Rows', btns: [{ icon: 'rowAdd', label: 'Add row', run: clickAddRow, disabled: !tableSection }] },
+      { name: 'Go to table', btns: [
+        { icon: 'table', label: 'Scope', run: () => setSec('s1') },
+        { icon: 'sigma', label: 'Income & tithe', run: () => setSec('s3') },
+        { icon: 'table', label: 'Controls', run: () => setSec('s4') },
+        { icon: 'table', label: 'Compliance', run: () => setSec('s6') },
+      ] },
+    ],
+    [
+      { name: 'Check', btns: [
+        { icon: 'scan', label: 'Brackets', run: () => setReview(findBrackets(audit)) },
+        { icon: 'contrast', label: 'Black only', run: () => say('Report output is always pure black on white') },
+      ] },
+      { name: 'Opinion', btns: [{ icon: 'check', label: 'Opinion', run: () => setSec('s2') }, { icon: 'pen', label: 'Signatures', run: () => setSec('s7') }] },
+    ],
+    [
+      { name: 'Output', btns: [{ icon: 'print', label: 'Print', run: print }, { icon: 'pdf', label: 'PDF', run: pdf }, { icon: 'word', label: 'Word', run: word }] },
+      { name: 'Options', btns: [{ icon: 'matrix', label: 'Response matrix', on: audit.includeMatrix, run: () => update((a) => ({ ...a, includeMatrix: !a.includeMatrix })) }] },
+    ],
+  ];
+
+  const fileName = filePath ? filePath.split(/[\\/]/).pop() : 'Untitled audit';
+  const previewRef = useRef<HTMLDivElement>(null);
+  const focusId = sec === 's5' && current ? current : sec;
+  // Fit the A4 page to the preview width unless the user has zoomed.
+  useEffect(() => {
+    const host = previewRef.current;
+    if (!host) return;
+    const ro = new ResizeObserver(() => setFit(Math.max(40, Math.min(100, Math.floor(((host.clientWidth - 40) / 794) * 100)))));
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [showPreview]);
+  useEffect(() => {
+    const host = previewRef.current;
+    const el = host?.querySelector(sec === 's5' && current ? '.r-finding.r-focus' : `[data-sec="${sec}"]`) as HTMLElement | null;
+    if (host && el) host.scrollTo({ top: host.scrollTop + el.getBoundingClientRect().top - host.getBoundingClientRect().top - 12, behavior: 'smooth' });
+  }, [sec, current, zoomSet]);
+
+  return (
+    <div className="app">
+      <header className="titlebar">
+        <div className="brand"><span className="logo">AF</span>Audit Flow</div>
+        <span className="file">{fileName}{dirty ? ' • edited' : ''} · saved on this PC</span>
+        <div className="grow" />
+        <span className="who">{settings.fullName ? `${settings.fullName} · ${settings.designation}` : 'Add your details in File › My details'}</span>
+      </header>
+
+      <div className="ribbon">
+        <div className="ribbon-tabs" role="tablist">
+          {TABS.map((t, i) => (
+            <button key={t} role="tab" aria-selected={i === tab && !backstage} className={`rtab ${i === 0 ? 'file' : ''} ${i === tab && !backstage && i > 0 ? 'on' : ''}`}
+              onClick={() => (i === 0 ? setBackstage('info') : (setTab(i), setBackstage(null)))}>{t}</button>
+          ))}
+        </div>
+        <div className="ribbon-body">
+          {groups[tab].map((g) => (
+            <div key={g.name} className="rgroup">
+              <div className="rbtns">
+                {g.btns.map((b) => (
+                  <button key={b.label} className={`rbtn ${b.on ? 'on' : ''}`} disabled={b.disabled} onClick={b.run}>
+                    <Icon name={b.icon} color={b.disabled ? '#A0A8B2' : b.color ?? '#1E3A5F'} />
+                    <span>{b.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="rgroup-name">{g.name}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="workspace">
+        <aside className="outline">
+          <div className="outline-title">{clean(audit.meta.churchName) || 'New audit'}{audit.meta.periodTo ? ` · ${audit.meta.periodTo.slice(-4)}` : ''}</div>
+          <div className="muted small">Report outline · {pct}% complete</div>
+          <div className="progress"><div style={{ width: `${pct}%` }} /></div>
+          {SECTIONS.map((s, i) => {
+            const kids = s.id === 's5' ? audit.findings.map((f, j) => ({ id: f.id, label: `F${String(j + 1).padStart(3, '0')} ${f.title || 'Untitled'}` })) : s.kids.map((k) => ({ id: '', label: k }));
+            const isOpen = openSec === s.id;
+            return (
+              <div key={s.id}>
+                <button className={`osec ${sec === s.id ? 'on' : ''}`} onClick={() => { setSec(s.id); setOpenSec(isOpen && sec === s.id ? null : s.id); }}>
+                  <span className={`sdot s${status[i]}`} /><span className="grow">{s.label}</span>{kids.length > 0 && <span className="muted">{isOpen ? '▾' : '▸'}</span>}
+                </button>
+                {isOpen && kids.length > 0 && (
+                  <div className="okids">
+                    {kids.map((k) => (
+                      <button key={k.label} className={`okid ${k.id && k.id === current ? 'on' : ''}`} onClick={() => { setSec(s.id); if (k.id) setCurrent(k.id); }}>{k.label}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </aside>
+
+        <main className="editor">
+          {sec === 's1' && <Section1 audit={audit} update={update} />}
+          {sec === 's2' && <Section2 audit={audit} update={update} />}
+          {sec === 's3' && <Section3 audit={audit} update={update} />}
+          {sec === 's4' && <Section4 audit={audit} update={update} />}
+          {sec === 's5' && <Composer audit={audit} update={update} current={current} setCurrent={setCurrent} />}
+          {sec === 's6' && <Section6 audit={audit} update={update} />}
+          {sec === 's7' && <Section7 audit={audit} update={update} />}
+          {sec === 's8' && <Section8 audit={audit} update={update} />}
+        </main>
+
+        {showPreview && (
+          <section className="preview">
+            <div className="preview-bar">
+              <span className="sync"><span className="pulse" />Live document sync</span>
+              <span className="muted small">Sections 2.2, 2.3 and 5 update as you type</span>
+              <div className="grow" />
+              <button className="btn primary sm" onClick={pdf}><Icon name="pdf" size={16} color="#fff" />PDF</button>
+            </div>
+            <div className="preview-scroll" ref={previewRef}>
+              <div className="page-wrap" style={{ zoom: zoom / 100 }}>
+                <Report audit={audit} sectionId={focusId} />
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+
+      <footer className="statusbar">
+        <span>{isDesktop ? 'Offline · autosaved' : 'Preview mode'}</span>
+        <span>{audit.findings.length} finding{audit.findings.length === 1 ? '' : 's'}</span>
+        <span>Version {version}</span>
+        <div className="grow" />
+        {upd.state === 'ready' && <button className="link-btn" onClick={() => setBackstage('updates')}>Update ready, restart to install</button>}
+        <span>Black-only output ✓ · No brackets ✓</span>
+        <span>Zoom {zoom}%{zoomSet === null ? ' (fit)' : ''}</span>
+      </footer>
+
+      {backstage && (
+        <Backstage page={backstage} setPage={setBackstage} audit={audit} filePath={filePath} settings={settings} version={version} upd={upd}
+          onNewBlank={newBlank} onNewSample={newSample} onOpen={open} onSave={() => save(false)} onSaveAs={() => save(true)}
+          onPrint={print} onPdf={pdf} onWord={word} onSaveSettings={saveSettings} />
+      )}
+
+      {library && (
+        <div className="modal-backdrop" onMouseDown={() => setLibrary(false)}>
+          <div className="modal wide" role="dialog" aria-label="Audit library" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal-head"><Icon name="book" color="#fff" /><span>CUC audit library</span><div className="grow" /><button className="icon-btn light" aria-label="Close" onClick={() => setLibrary(false)}><Icon name="close" size={18} color="#fff" /></button></div>
+            <div className="modal-body lib">
+              {OBSERVATIONS.map((o) => (
+                <button key={o.title} className="lib-item" onClick={() => { addFinding(o); setLibrary(false); }}>
+                  <span className={`dot r-${o.rating.toLowerCase()}`} />
+                  <span className="grow"><b>{o.title}</b><span className="muted small block">{o.area} · {RATINGS.find((r) => r.id === o.rating)?.short}</span></span>
+                  <span className="btn sm">Insert</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {review && (
+        <div className="modal-backdrop" onMouseDown={() => setReview(null)}>
+          <div className="modal" role="dialog" aria-label="Brackets check" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="modal-head"><Icon name="scan" color="#fff" /><span>Brackets check</span><div className="grow" /><button className="icon-btn light" aria-label="Close" onClick={() => setReview(null)}><Icon name="close" size={18} color="#fff" /></button></div>
+            <div className="modal-body">
+              {review.length === 0 ? <p>No square brackets found. The report is clean.</p> : (
+                <>
+                  <p>Square brackets were typed in {review.length} place{review.length > 1 ? 's' : ''}. They are removed automatically in the printed report, but you may want to tidy the text:</p>
+                  <ul className="plain-list">{review.slice(0, 30).map((r) => <li key={r}>{r}</li>)}</ul>
+                </>
+              )}
+              <div className="row end"><button className="btn primary" onClick={() => setReview(null)}>Close</button></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+      <div className="print-only"><Report audit={audit} /></div>
+    </div>
+  );
+}
+
+// ---------------- File panel (opens from the left, like Office's File menu) ----------------
+function Backstage(props: {
+  page: FilePage; setPage: (p: FilePage | null) => void; audit: Audit; filePath: string | null; settings: Settings; version: string; upd: UpdateStatus;
+  onNewBlank: () => void; onNewSample: () => void; onOpen: () => void; onSave: () => void; onSaveAs: () => void;
+  onPrint: () => void; onPdf: () => void; onWord: () => void; onSaveSettings: (s: Settings) => void;
+}) {
+  const { page, setPage, audit, settings, version, upd } = props;
+  const nav: [FilePage, string, string, boolean?][] = [
+    ['info', 'Info', 'info'], ['new', 'New', 'new'], ['open', 'Open', 'open'], ['save', 'Save', 'save'],
+    ['print', 'Print', 'print'], ['export', 'Export', 'export'],
+    ['details', 'My details', 'user', true], ['updates', 'Check for updates', 'update'], ['about', 'About', 'info'],
+  ];
+  const titles: Record<FilePage, string> = { info: 'Info', new: 'New', open: 'Open', save: 'Save', print: 'Print', export: 'Export', details: 'My details', updates: 'Updates', about: 'About Audit Flow' };
+  return (
+    <div className="backstage">
+      <nav className="bs-nav">
+        <button className="bs-back" onClick={() => setPage(null)}><Icon name="back" color="#fff" />Back</button>
+        {nav.map(([id, label, icon, sep]) => (
+          <div key={id}>
+            {sep && <div className="bs-sep" />}
+            <button className={`bs-item ${page === id ? 'on' : ''}`} onClick={() => setPage(id)}><Icon name={icon} size={18} color="#fff" />{label}</button>
+          </div>
+        ))}
+      </nav>
+      <div className="bs-main">
+        <h1>{titles[page]}</h1>
+        {page === 'info' && (
+          <div className="bs-cards">
+            <Card title="This audit" text={`${clean(audit.meta.churchName) || 'Untitled'} · ${clean(audit.meta.refNo) || 'no reference yet'}`} />
+            <Card title="Findings" text={`${audit.findings.length} recorded`} />
+            <Card title="Saved at" text={props.filePath || 'Not saved to a file yet (autosaved in Audit Flow)'} />
+            <Card title="Classification" text="Confidential — for internal use only" />
+          </div>
+        )}
+        {page === 'new' && (
+          <div className="bs-cards">
+            <Card icon="new" title="Blank new audit" text="Empty report with the full CUC structure. Your details fill the audit team." onClick={props.onNewBlank} primary />
+            <Card icon="sample" title="Load sample church" text="Kaleerwe SDA Church, fully filled, for training and demonstration." onClick={props.onNewSample} />
+            <Card icon="open" title="Open a saved audit" text="Continue an .auditflow file from this computer." onClick={props.onOpen} />
+          </div>
+        )}
+        {page === 'open' && <div className="bs-cards"><Card icon="open" title="Browse this PC" text="Pick an .auditflow file. Tip: double-clicking an .auditflow file in Windows also opens it here." onClick={props.onOpen} primary /></div>}
+        {page === 'save' && (
+          <div className="bs-cards">
+            <Card icon="save" title="Save" text={props.filePath ? `Save to ${props.filePath}` : 'Choose where to save this audit.'} onClick={props.onSave} primary />
+            <Card icon="copy" title="Save as" text="Save a copy under a new name or on a USB drive." onClick={props.onSaveAs} />
+          </div>
+        )}
+        {page === 'print' && <div className="bs-cards"><Card icon="print" title="Print full report" text="All sections on A4, black on white." onClick={props.onPrint} primary /></div>}
+        {page === 'export' && (
+          <div className="bs-cards">
+            <Card icon="pdf" title="PDF" text="For sharing and filing. Opens when saved." onClick={props.onPdf} primary />
+            <Card icon="word" title="Word (.docx)" text="Editable copy of the full report." onClick={props.onWord} />
+          </div>
+        )}
+        {page === 'details' && <DetailsForm settings={settings} onSave={props.onSaveSettings} />}
+        {page === 'updates' && <Updates settings={settings} version={version} upd={upd} onSaveSettings={props.onSaveSettings} />}
+        {page === 'about' && (
+          <div className="bs-text">
+            <p><b>Audit Flow</b> version {version}</p>
+            <p>Internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church (Uganda Union Mission). Works fully offline; your audits are saved only on this computer.</p>
+            <p className="muted">Shortcuts: Ctrl+S save · Ctrl+Shift+S save as · Ctrl+O open · Ctrl+P print.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Card({ icon, title, text, onClick, primary }: { icon?: string; title: string; text: string; onClick?: () => void; primary?: boolean }) {
+  const inner = <>{icon && <Icon name={icon} size={26} color={primary ? '#fff' : '#1E3A5F'} />}<b>{title}</b><span>{text}</span></>;
+  return onClick ? <button className={`bs-card ${primary ? 'primary' : ''}`} onClick={onClick}>{inner}</button> : <div className="bs-card static">{inner}</div>;
+}
+
+function DetailsForm({ settings, onSave }: { settings: Settings; onSave: (s: Settings) => void }) {
+  const [s, setS] = useState(settings);
+  const F = (label: string, k: keyof Settings, type = 'text') => (
+    <label className="field"><span className="field-label">{label}</span>
+      <input className="input" type={type} value={String(s[k] ?? '')} onChange={(e) => setS({ ...s, [k]: type === 'number' ? Number(e.target.value) : e.target.value })} /></label>
+  );
+  return (
+    <div className="bs-form">
+      <p className="muted">These details fill the Audit Team block, Prepared By and the signature block on every new audit.</p>
+      <div className="grid2">
+        {F('Full name', 'fullName')}
+        {F('Designation', 'designation')}
+        {F('ICPAU membership no.', 'icpauNo')}
+        {F('Audit supervisor', 'supervisor')}
+        {F('Phone', 'phone', 'tel')}
+        {F('Email', 'email', 'email')}
+        {F('Conference Treasurer', 'confTreasurer')}
+        {F('Reference prefix', 'refPrefix')}
+        {F('Next report number', 'nextRefNo', 'number')}
+      </div>
+      <label className="check"><input type="checkbox" checked={s.usePreparedBy} onChange={(e) => setS({ ...s, usePreparedBy: e.target.checked })} /> Use my details as Prepared By on new reports</label>
+      <div><button className="btn primary" onClick={() => onSave(s)}>Save details</button></div>
+    </div>
+  );
+}
+
+function Updates({ settings, version, upd, onSaveSettings }: { settings: Settings; version: string; upd: UpdateStatus; onSaveSettings: (s: Settings) => void }) {
+  const msg: Record<string, [string, string, number]> = {
+    idle: ['Check for updates', 'Audit Flow looks for a new version and installs it for you.', 0],
+    checking: ['Checking for updates…', 'Connecting to the update server.', 15],
+    none: ['You have the latest version', 'Audit Flow is up to date.', 100],
+    dev: ['Updates are off in this build', 'Updates work in the installed Windows app.', 0],
+    available: ['A new version is available', 'Downloading in the background. You can keep working.', 30],
+    downloading: ['Downloading update…', 'You can keep working.', 50],
+    ready: ['Update ready', 'Restart Audit Flow to finish. Your work is autosaved first.', 100],
+    error: ['Could not check for updates', 'This PC may be offline. Audit Flow will try again when you are back online.', 0],
+  };
+  const [title, text, base] = msg[upd.state];
+  const pct = upd.state === 'downloading' ? upd.percent : base;
+  return (
+    <div className="bs-form" style={{ maxWidth: 560 }}>
+      <div className="update-card">
+        <div className="muted">Installed: Audit Flow {version}</div>
+        <div className="update-title">{title}{'version' in upd ? ` — ${upd.version}` : ''}</div>
+        <div className="muted">{text}</div>
+        <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+        <label className="toggle-row">
+          <span>Install updates automatically when online</span>
+          <input type="checkbox" role="switch" checked={settings.autoUpdate} onChange={(e) => onSaveSettings({ ...settings, autoUpdate: e.target.checked })} />
+        </label>
+        <div className="row">
+          <button className="btn" onClick={() => api.checkUpdates()}>Check now</button>
+          {upd.state === 'available' && !settings.autoUpdate && <button className="btn" onClick={() => api.downloadUpdate()}>Download</button>}
+          <button className="btn primary" disabled={upd.state !== 'ready'} onClick={() => api.installUpdate()}>Restart to finish</button>
+        </div>
+      </div>
+    </div>
+  );
+}
