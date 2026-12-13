@@ -55,6 +55,8 @@ async function snapshot(text: string) {
   for (const old of all.slice(0, Math.max(0, all.length - KEEP_SNAPSHOTS))) await fs.rm(path.join(recoveryDir(), old), { force: true });
 }
 const FILTERS = [{ name: 'Audit Flow report', extensions: ['auditflow'] }];
+// White, so anything Chromium paints outside the report (PDF and print page margins) is white.
+const WINDOW_BG = '#FFFFFF';
 
 async function readJSON<T>(file: string, fallback: T): Promise<T> {
   try { return JSON.parse(await fs.readFile(file, 'utf8')) as T; } catch { return fallback; }
@@ -63,7 +65,7 @@ async function readJSON<T>(file: string, fallback: T): Promise<T> {
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
-    title: 'Audit Flow', backgroundColor: '#F3F4F6', show: false,
+    title: 'Audit Flow', backgroundColor: WINDOW_BG, show: false,
     // The navy bar in the app is the window's title bar; Windows draws its buttons on top of it.
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#1E3A5F', symbolColor: '#FFFFFF', height: 38 },
@@ -173,7 +175,11 @@ ipcMain.handle('export:pdf', async (_e, suggestedName: string, info?: { author?:
   const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return null;
   // Page margins come from the report's print style (20 mm top and bottom on every page).
-  const pdf = await win!.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
+  // The margins are painted in the window's background colour, so make it white while exporting.
+  win!.setBackgroundColor('#FFFFFF');
+  let pdf: Buffer;
+  try { pdf = await win!.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }); }
+  finally { win!.setBackgroundColor(WINDOW_BG); }
   // Write the auditor's name (File › My details) into the PDF's properties as its author.
   let bytes: Uint8Array = pdf;
   try {
@@ -200,7 +206,8 @@ ipcMain.handle('export:bytes', async (_e, args: { bytes: ArrayBuffer; suggestedN
 });
 
 ipcMain.handle('print', async () => new Promise((resolve) => {
-  win!.webContents.print({ printBackground: true, pageSize: 'A4' }, (ok) => resolve(ok));
+  win!.setBackgroundColor('#FFFFFF');
+  win!.webContents.print({ printBackground: true, pageSize: 'A4' }, (ok) => { win!.setBackgroundColor(WINDOW_BG); resolve(ok); });
 }));
 
 ipcMain.handle('app:version', () => app.getVersion());

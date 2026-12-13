@@ -229,9 +229,10 @@ textarea.input { line-height: 1.45; }
 .print-only { display: none; }
 
 /* Printed pages: every page gets top, bottom and side margins (not just the first). */
-@page { size: A4; margin: 20mm 17mm 20mm 17mm; }
+@page { size: A4; margin: 20mm 17mm 20mm 17mm; background: #fff; }
 @media print {
-  html, body, #root { height: auto; background: #fff !important; }
+  html, body, #root { height: auto; background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .app { background: #fff !important; }
   .app { display: block; height: auto; overflow: visible; }
   .app > *:not(.print-only) { display: none !important; }
   .print-only { display: block; }
