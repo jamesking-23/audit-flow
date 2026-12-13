@@ -4,7 +4,7 @@ import {
   TextRun, WidthType, PageOrientation,
 } from 'docx';
 import type { Audit } from './model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef } from './model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from './model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from './data/library';
 
 const BLACK = '000000';
@@ -35,11 +35,22 @@ const row = (cells: TableCell[]) => new TableRow({ children: cells });
 const headRow = (labels: string[], widths?: number[], rightFrom = 99) =>
   row(labels.map((l, i) => cell(l, { bold: true, width: widths?.[i], right: i >= rightFrom })));
 
+/** A table pasted from Excel, exactly as pasted. */
+function gridTable(g: Grid, totals = false) {
+  const num = numericCols(g);
+  const tot = gridTotals(g);
+  const rows = [row(g.headers.map((h, i) => cell(clean(h), { bold: true, right: num[i] }))),
+    ...g.rows.map((r) => row(r.map((c, i) => cell(fmtCell(c, num[i]), { right: num[i] }))))];
+  if (totals && tot.some((t) => t !== null)) rows.push(row(tot.map((t, i) => cell(t !== null ? fmtUGX(t) : i === totalLabelCol(g) ? 'TOTAL' : '', { bold: true, right: t !== null }))));
+  return table(rows);
+}
+
 export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
   const m = a.meta;
   const counts = ratingCounts(a);
-  const tIn = sum(a.income.map((r) => r.amount));
-  const tEx = sum(a.expenditure.map((r) => r.amount));
+  const cu = a.custom ?? {};
+  const tIn = cu.income ? gridMainTotal(cu.income) : sum(a.income.map((r) => r.amount));
+  const tEx = cu.expenditure ? gridMainTotal(cu.expenditure) : sum(a.expenditure.map((r) => r.amount));
   const tCol = sum(a.tithe.map((r) => r.collected));
   const tRem = sum(a.tithe.map((r) => r.remitted));
   const opinion = OPINIONS.find((o) => o.id === a.opinion);
@@ -80,7 +91,8 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
   body.push(p('The audit was conducted in accordance with:'));
   STANDARDS.forEach((s) => body.push(new Paragraph({ bullet: { level: 0 }, children: [run(s)] })));
   body.push(h3('1.2 Scope of the Audit'));
-  body.push(table([headRow(['Audit Area / Financial Cycle', 'Included in Scope', 'Remarks / Limitation'], [45, 17, 38]),
+  if (cu.scope) body.push(gridTable(cu.scope));
+  else body.push(table([headRow(['Audit Area / Financial Cycle', 'Included in Scope', 'Remarks / Limitation'], [45, 17, 38]),
     ...a.scope.map((r) => row([cell(clean(r.area)), cell(clean(r.included), { center: true }), cell(clean(r.remarks))]))]));
 
   // Section 2
@@ -101,16 +113,20 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
   // Section 3
   body.push(h2('SECTION 3 — FINANCIAL PERFORMANCE OVERVIEW'));
   body.push(h3('3.1 Income Analysis'));
-  body.push(table([headRow(['Income Category', 'Actual (UGX)'], [68, 32], 1),
+  if (cu.income) body.push(gridTable(cu.income, true));
+  else body.push(table([headRow(['Income Category', 'Actual (UGX)'], [68, 32], 1),
     ...a.income.map((r) => row([cell(clean(r.category)), cell(fmtUGX(r.amount), { right: true })])),
     row([cell('TOTAL INCOME', { bold: true }), cell(fmtUGX(tIn), { right: true, bold: true })])]));
   body.push(h3('3.2 Expenditure Analysis'));
-  body.push(table([headRow(['Expenditure Category', 'Actual (UGX)'], [68, 32], 1),
+  if (cu.expenditure) body.push(gridTable(cu.expenditure, true));
+  else body.push(table([headRow(['Expenditure Category', 'Actual (UGX)'], [68, 32], 1),
     ...a.expenditure.map((r) => row([cell(clean(r.category)), cell(fmtUGX(r.amount), { right: true })])),
     row([cell('TOTAL EXPENDITURE', { bold: true }), cell(fmtUGX(tEx), { right: true, bold: true })]),
     row([cell('NET SURPLUS / (DEFICIT)', { bold: true }), cell(fmtUGX(tIn - tEx), { right: true, bold: true })])]));
+  if (cu.expenditure) body.push(p(`NET SURPLUS / (DEFICIT): UGX ${fmtUGX(tIn - tEx)}`, { bold: true }));
   body.push(h3('3.3 Tithe Remittance Compliance Schedule'));
-  body.push(table([headRow(['Month', 'Tithe Collected (UGX)', 'Amount Remitted (UGX)', 'Variance (UGX)'], [25, 25, 25, 25], 1),
+  if (cu.tithe) body.push(gridTable(cu.tithe, true));
+  else body.push(table([headRow(['Month', 'Tithe Collected (UGX)', 'Amount Remitted (UGX)', 'Variance (UGX)'], [25, 25, 25, 25], 1),
     ...a.tithe.map((r) => row([cell(r.month), cell(fmtUGX(r.collected), { right: true }), cell(fmtUGX(r.remitted), { right: true }),
       cell(r.collected === null && r.remitted === null ? '' : fmtUGX((r.collected ?? 0) - (r.remitted ?? 0)), { right: true })])),
     row([cell('TOTAL', { bold: true }), cell(fmtUGX(tCol), { right: true, bold: true }), cell(fmtUGX(tRem), { right: true, bold: true }), cell(fmtUGX(tCol - tRem), { right: true, bold: true })])]));
@@ -127,7 +143,7 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
     ctrlRows.push(row([cell(g, { bold: true, span: 3 })]));
     rs.forEach((c) => ctrlRows.push(row([cell(clean(c.activity)), cell(clean(c.rating), { center: true }), cell(clean(c.risk), { center: true })])));
   });
-  body.push(table(ctrlRows));
+  body.push(cu.controls ? gridTable(cu.controls) : table(ctrlRows));
 
   // Section 5
   body.push(h2('SECTION 5 — DETAILED AUDIT FINDINGS'));
@@ -142,7 +158,10 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
       ...(f.showResponse ? [['AGREED ACTION / MANAGEMENT RESPONSE', clean(f.response) || LINE]] : []),
     ];
     body.push(table(rows.map(([k, v]) => row([cell(k, { bold: true, width: 28 }), cell(v, { bold: k === 'Finding Title' })]))));
-    if (f.showEvidence && f.evidence.length) {
+    if (f.showEvidence && cu[`ev:${f.id}`]) {
+      body.push(p('EVIDENCE SCHEDULE', { bold: true, after: 40 }));
+      body.push(gridTable(cu[`ev:${f.id}`], true));
+    } else if (f.showEvidence && f.evidence.length) {
       body.push(p('EVIDENCE SCHEDULE', { bold: true, after: 40 }));
       body.push(table([headRow(['Date', 'Item / Voucher Description', 'Amount (UGX)'], [18, 58, 24], 2),
         ...f.evidence.map((e) => row([cell(clean(e.date)), cell(clean(e.description)), cell(fmtUGX(e.amount), { right: true })])),
@@ -166,7 +185,7 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
     compRows.push(row([cell(g, { bold: true, span: 2 })]));
     rs.forEach((c) => compRows.push(row([cell(clean(c.requirement)), cell(clean(c.status), { center: true })])));
   });
-  body.push(table(compRows));
+  body.push(cu.compliance ? gridTable(cu.compliance) : table(compRows));
 
   // Section 7
   body.push(h2('SECTION 7 — AUDITOR’S FORMAL OPINION AND SIGNATURES'));
@@ -187,7 +206,8 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
 
   // Section 8
   body.push(h2('SECTION 8 — REPORT DISTRIBUTION AND ACTION TRACKING LOG'));
-  body.push(table([headRow(['Recipient', 'Role / Position', 'Date Issued', 'Mode', 'Signature / Ack.'], [22, 30, 16, 14, 18]),
+  if (cu.distribution) body.push(gridTable(cu.distribution));
+  else body.push(table([headRow(['Recipient', 'Role / Position', 'Date Issued', 'Mode', 'Signature / Ack.'], [22, 30, 16, 14, 18]),
     ...a.distribution.map((d) => row([cell(clean(d.recipient)), cell(clean(d.role)), cell(clean(d.date)), cell(clean(d.mode)), cell(clean(d.ack))]))]));
   body.push(p('“Moreover it is required in stewards, that a man be found faithful.” — 1 Corinthians 4:2', { center: true, italics: true }));
   body.push(p('This report and its working papers are retained for seven (7) years in line with ICPAU requirements.', { center: true, size: 18 }));

@@ -2,7 +2,7 @@
 // fills from the CUC library and can be refined with coded dropdowns.
 import { useMemo, useState } from 'react';
 import type { Audit, Finding, EvidenceRow } from '../model';
-import { fmtUGX, sum, findingRef } from '../model';
+import { fmtUGX, sum, findingRef, setCustom } from '../model';
 import { AUDIT_AREAS, RATINGS, CAUSES, RISKS, ACTIONS, OBSERVATIONS, DUE_BY_RATING, type Rating } from '../data/library';
 import { Field, Area, Select, EditableTable } from './ui';
 import { Icon } from './Icon';
@@ -79,6 +79,9 @@ export function Composer({ audit, update, current, setCurrent }: { audit: Audit;
             cols={[{ key: 'date', label: 'Date', width: '20%' }, { key: 'description', label: 'Item / voucher description' }, { key: 'amount', label: 'Amount (UGX)', width: '26%', kind: 'amount' }]}
             rows={f.evidence}
             onChange={(evidence) => set({ evidence })}
+            custom={audit.custom?.[`ev:${f.id}`]}
+            onCustom={(g) => update((a) => setCustom(a, `ev:${f.id}`, g))}
+            totals
             blank={() => ({ date: '', description: '', amount: null })}
             footer={<tr><td /><td><b>TOTAL</b></td><td className="num"><b>{fmtUGX(sum(f.evidence.map((e) => e.amount)))}</b></td><td /></tr>}
           />

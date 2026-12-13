@@ -1,10 +1,24 @@
 // Editors for report Sections 1–4 and 6–8 (Section 5 is the Finding Composer).
 import type { Audit, Meta, ScopeRow, AmountRow, TitheRow, ControlRow, ComplianceRow, DistributionRow } from '../model';
-import { fmtUGX, sum, ratingCounts } from '../model';
+import { fmtUGX, sum, ratingCounts, setCustom, gridMainTotal, type Grid } from '../model';
 import { AUDIT_AREAS, CONTROL_GROUPS, COMPLIANCE_GROUPS, OPINIONS, RATINGS, STANDARDS, MONTHS } from '../data/library';
 import { EditableTable, Field, Text, Area, Section, Select } from './ui';
 
 type Upd = (fn: (a: Audit) => Audit) => void;
+
+/** Props that let a table switch to the exact pasted shape. */
+const pasteable = (audit: Audit, update: Upd, key: string, totals = false) => ({
+  custom: audit.custom?.[key],
+  onCustom: (g: Grid | null) => update((a) => setCustom(a, key, g)),
+  totals,
+});
+
+/** Totals that follow the pasted table when there is one. */
+export function moneyTotals(a: Audit) {
+  const tIn = a.custom?.income ? gridMainTotal(a.custom.income) : sum(a.income.map((r) => r.amount));
+  const tEx = a.custom?.expenditure ? gridMainTotal(a.custom.expenditure) : sum(a.expenditure.map((r) => r.amount));
+  return { tIn, tEx };
+}
 
 export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
   const m = audit.meta;
@@ -49,7 +63,7 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
             { key: 'remarks', label: 'Remarks / limitation' },
           ]}
           rows={audit.scope}
-          onChange={(scope) => update((a) => ({ ...a, scope }))}
+          onChange={(scope) => update((a) => ({ ...a, scope }))} {...pasteable(audit, update, 'scope')}
           blank={() => ({ area: '', included: 'Yes', remarks: '' })}
         />
       </Section>
@@ -86,8 +100,7 @@ export function Section2({ audit, update }: { audit: Audit; update: Upd }) {
 }
 
 export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
-  const tIn = sum(audit.income.map((r) => r.amount));
-  const tEx = sum(audit.expenditure.map((r) => r.amount));
+  const { tIn, tEx } = moneyTotals(audit);
   const tCol = sum(audit.tithe.map((r) => r.collected));
   const tRem = sum(audit.tithe.map((r) => r.remitted));
   const amountCols = (first: string) => [
@@ -98,16 +111,17 @@ export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
     <>
       <Section kicker="3.1" title="Income analysis">
         <EditableTable<AmountRow> cols={amountCols('Income category')} rows={audit.income}
-          onChange={(income) => update((a) => ({ ...a, income }))} blank={() => ({ category: '', amount: null })}
+          onChange={(income) => update((a) => ({ ...a, income }))} {...pasteable(audit, update, 'income', true)} blank={() => ({ category: '', amount: null })}
           footer={<tr><td><b>TOTAL INCOME</b></td><td className="num"><b>{fmtUGX(tIn)}</b></td><td /></tr>} />
       </Section>
       <Section kicker="3.2" title="Expenditure analysis">
         <EditableTable<AmountRow> cols={amountCols('Expenditure category')} rows={audit.expenditure}
-          onChange={(expenditure) => update((a) => ({ ...a, expenditure }))} blank={() => ({ category: '', amount: null })}
+          onChange={(expenditure) => update((a) => ({ ...a, expenditure }))} {...pasteable(audit, update, 'expenditure', true)} blank={() => ({ category: '', amount: null })}
           footer={<>
             <tr><td><b>TOTAL EXPENDITURE</b></td><td className="num"><b>{fmtUGX(tEx)}</b></td><td /></tr>
             <tr><td><b>NET SURPLUS / (DEFICIT)</b></td><td className="num"><b>{fmtUGX(tIn - tEx)}</b></td><td /></tr>
           </>} />
+        {(audit.custom?.income || audit.custom?.expenditure) && <p className="muted">Net surplus / (deficit) uses the Actual column of a pasted table (or its last amount column): UGX {fmtUGX(tIn - tEx) || '0'}.</p>}
       </Section>
       <Section kicker="3.3" title="Tithe remittance compliance schedule">
         <EditableTable<TitheRow>
@@ -117,6 +131,7 @@ export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
             { key: 'remitted', label: 'Amount remitted (UGX)', kind: 'amount' },
           ]}
           fixedRows
+          {...pasteable(audit, update, 'tithe', true)}
           rows={audit.tithe}
           onChange={(rows) => update((a) => ({
             ...a,
@@ -146,7 +161,7 @@ export function Section4({ audit, update }: { audit: Audit; update: Upd }) {
           { key: 'risk', label: 'Risk level', width: '13%', kind: 'select', options: RISK_LEVELS },
         ]}
         rows={audit.controls}
-        onChange={(controls) => update((a) => ({ ...a, controls: controls.map(fixGroup(CONTROL_GROUPS)) }))}
+        onChange={(controls) => update((a) => ({ ...a, controls: controls.map(fixGroup(CONTROL_GROUPS)) }))} {...pasteable(audit, update, 'controls')}
         blank={() => ({ group: CONTROL_GROUPS[0], activity: '', rating: '', risk: '' })}
       />
     </Section>
@@ -177,7 +192,7 @@ export function Section6({ audit, update }: { audit: Audit; update: Upd }) {
           { key: 'status', label: 'Compliant', width: '14%', kind: 'select', options: ['', 'Yes', 'No', 'NA'] },
         ]}
         rows={audit.compliance}
-        onChange={(compliance) => update((a) => ({ ...a, compliance: compliance.map(fixGroup(COMPLIANCE_GROUPS)) }))}
+        onChange={(compliance) => update((a) => ({ ...a, compliance: compliance.map(fixGroup(COMPLIANCE_GROUPS)) }))} {...pasteable(audit, update, 'compliance')}
         blank={() => ({ group: COMPLIANCE_GROUPS[0], requirement: '', status: '' })}
       />
     </Section>
@@ -214,7 +229,7 @@ export function Section8({ audit, update }: { audit: Audit; update: Upd }) {
           { key: 'ack', label: 'Signature / ack.', width: '14%' },
         ]}
         rows={audit.distribution}
-        onChange={(distribution) => update((a) => ({ ...a, distribution }))}
+        onChange={(distribution) => update((a) => ({ ...a, distribution }))} {...pasteable(audit, update, 'distribution')}
         blank={() => ({ recipient: '', role: '', date: '', mode: '', ack: '' })}
       />
     </Section>

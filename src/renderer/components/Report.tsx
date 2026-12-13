@@ -2,12 +2,27 @@
 // blank fields print as clean lines. Used for the live preview, printing and PDF.
 import type { ReactNode } from 'react';
 import type { Audit } from '../model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef } from '../model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from '../model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 
 const Blank = ({ w = 120 }: { w?: number }) => <span className="r-blank" style={{ width: w }} />;
 const V = ({ v, w }: { v?: string; w?: number }) => (clean(v) ? <>{clean(v)}</> : <Blank w={w} />);
 const Box = ({ on }: { on: boolean }) => <span className="r-box">{on ? '✓' : ''}</span>;
+
+/** A table pasted from Excel, printed exactly as pasted (amount columns right-aligned and totalled when asked). */
+export function GridTable({ grid, totals }: { grid: Grid; totals?: boolean }) {
+  const num = numericCols(grid);
+  const tot = gridTotals(grid);
+  return (
+    <table className="r-table">
+      <thead><tr>{grid.headers.map((h, i) => <th key={i} className={num[i] ? 'n' : ''}>{clean(h)}</th>)}</tr></thead>
+      <tbody>{grid.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={num[j] ? 'n' : ''}>{fmtCell(c, num[j])}</td>)}</tr>)}</tbody>
+      {totals && tot.some((t) => t !== null) && (
+        <tfoot><tr>{tot.map((t, i) => <td key={i} className={`r-bold ${t !== null ? 'n' : ''}`}>{t !== null ? fmtUGX(t) : i === totalLabelCol(grid) ? 'TOTAL' : ''}</td>)}</tr></tfoot>
+      )}
+    </table>
+  );
+}
 
 function H({ children }: { children: ReactNode }) { return <h2 className="r-h2">{children}</h2>; }
 function H3({ children }: { children: ReactNode }) { return <h3 className="r-h3">{children}</h3>; }
@@ -15,8 +30,9 @@ function H3({ children }: { children: ReactNode }) { return <h3 className="r-h3"
 export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string }) {
   const m = audit.meta;
   const church = clean(m.churchName).toUpperCase();
-  const tIn = sum(audit.income.map((r) => r.amount));
-  const tEx = sum(audit.expenditure.map((r) => r.amount));
+  const cu = audit.custom ?? {};
+  const tIn = cu.income ? gridMainTotal(cu.income) : sum(audit.income.map((r) => r.amount));
+  const tEx = cu.expenditure ? gridMainTotal(cu.expenditure) : sum(audit.expenditure.map((r) => r.amount));
   const tCol = sum(audit.tithe.map((r) => r.collected));
   const tRem = sum(audit.tithe.map((r) => r.remitted));
   const counts = ratingCounts(audit);
@@ -68,10 +84,12 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
         <p>The audit was conducted in accordance with:</p>
         <ul className="r-list">{STANDARDS.map((s) => <li key={s}>{s}</li>)}</ul>
         <H3>1.2 Scope of the Audit</H3>
-        <table className="r-table">
+        {cu.scope ? <GridTable grid={cu.scope} /> : (
+<table className="r-table">
           <thead><tr><th style={{ width: '45%' }}>Audit Area / Financial Cycle</th><th style={{ width: '17%' }}>Included in Scope</th><th>Remarks / Limitation</th></tr></thead>
           <tbody>{audit.scope.map((r, i) => <tr key={i}><td>{clean(r.area)}</td><td className="c">{clean(r.included)}</td><td>{clean(r.remarks)}</td></tr>)}</tbody>
         </table>
+        )}
       </section>
 
       {/* Section 2 */}
@@ -106,13 +124,16 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       <section className={at('s3')} data-sec="s3">
         <H>SECTION 3 — FINANCIAL PERFORMANCE OVERVIEW</H>
         <H3>3.1 Income Analysis</H3>
-        <table className="r-table">
+        {cu.income ? <GridTable grid={cu.income} totals /> : (
+<table className="r-table">
           <thead><tr><th>Income Category</th><th className="n" style={{ width: '32%' }}>Actual (UGX)</th></tr></thead>
           <tbody>{audit.income.map((r, i) => <tr key={i}><td>{clean(r.category)}</td><td className="n">{fmtUGX(r.amount)}</td></tr>)}</tbody>
           <tfoot><tr><td className="r-bold">TOTAL INCOME</td><td className="n r-bold">{fmtUGX(tIn)}</td></tr></tfoot>
         </table>
+        )}
         <H3>3.2 Expenditure Analysis</H3>
-        <table className="r-table">
+        {cu.expenditure ? <GridTable grid={cu.expenditure} totals /> : (
+<table className="r-table">
           <thead><tr><th>Expenditure Category</th><th className="n" style={{ width: '32%' }}>Actual (UGX)</th></tr></thead>
           <tbody>{audit.expenditure.map((r, i) => <tr key={i}><td>{clean(r.category)}</td><td className="n">{fmtUGX(r.amount)}</td></tr>)}</tbody>
           <tfoot>
@@ -120,8 +141,11 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             <tr><td className="r-bold">NET SURPLUS / (DEFICIT)</td><td className="n r-bold">{fmtUGX(tIn - tEx)}</td></tr>
           </tfoot>
         </table>
+        )}
+        {cu.expenditure && <p><b>NET SURPLUS / (DEFICIT): UGX {fmtUGX(tIn - tEx)}</b></p>}
         <H3>3.3 Tithe Remittance Compliance Schedule</H3>
-        <table className="r-table">
+        {cu.tithe ? <GridTable grid={cu.tithe} totals /> : (
+<table className="r-table">
           <thead><tr><th>Month</th><th className="n">Tithe Collected (UGX)</th><th className="n">Amount Remitted (UGX)</th><th className="n">Variance (UGX)</th></tr></thead>
           <tbody>{audit.tithe.map((r, i) => (
             <tr key={i}><td>{clean(r.month)}</td><td className="n">{fmtUGX(r.collected)}</td><td className="n">{fmtUGX(r.remitted)}</td>
@@ -129,6 +153,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
           ))}</tbody>
           <tfoot><tr><td className="r-bold">TOTAL</td><td className="n r-bold">{fmtUGX(tCol)}</td><td className="n r-bold">{fmtUGX(tRem)}</td><td className="n r-bold">{fmtUGX(tCol - tRem)}</td></tr></tfoot>
         </table>
+        )}
         <p className="r-note">Note: GC Working Policy requires tithe to be remitted to the Conference within 30 days of the end of the month in which it was received.</p>
       </section>
 
@@ -136,7 +161,8 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       <section className={at('s4')} data-sec="s4">
         <H>SECTION 4 — INTERNAL CONTROLS ASSESSMENT</H>
         <p className="r-note">Rating key: S = Satisfactory, NI = Needs Improvement, U = Unsatisfactory, NA = Not Applicable.</p>
-        <table className="r-table">
+        {cu.controls ? <GridTable grid={cu.controls} /> : (
+<table className="r-table">
           <thead><tr><th>Control Activity</th><th className="c" style={{ width: '16%' }}>Rating</th><th className="c" style={{ width: '16%' }}>Risk Level</th></tr></thead>
           <tbody>
             {CONTROL_GROUPS.filter((g) => audit.controls.some((c) => c.group === g)).flatMap((g) => [
@@ -146,6 +172,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             {audit.controls.filter((c) => !CONTROL_GROUPS.includes(c.group)).map((c, i) => <tr key={'o' + i}><td>{clean(c.activity)}</td><td className="c">{clean(c.rating)}</td><td className="c">{clean(c.risk)}</td></tr>)}
           </tbody>
         </table>
+        )}
       </section>
 
       {/* Section 5 */}
@@ -167,7 +194,8 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                 {f.showResponse && <tr><th>AGREED ACTION / MANAGEMENT RESPONSE</th><td>{clean(f.response) || <Blank w={260} />}</td></tr>}
               </tbody>
             </table>
-            {f.showEvidence && f.evidence.length > 0 && (
+            {f.showEvidence && cu[`ev:${f.id}`] && (<><div className="r-bold r-sub">EVIDENCE SCHEDULE</div><GridTable grid={cu[`ev:${f.id}`]} totals /></>)}
+            {f.showEvidence && !cu[`ev:${f.id}`] && f.evidence.length > 0 && (
               <>
                 <div className="r-bold r-sub">EVIDENCE SCHEDULE</div>
                 <table className="r-table">
@@ -193,7 +221,8 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       {/* Section 6 */}
       <section className={at('s6')} data-sec="s6">
         <H>SECTION 6 — STATUTORY AND SDA COMPLIANCE CHECKLIST</H>
-        <table className="r-table">
+        {cu.compliance ? <GridTable grid={cu.compliance} /> : (
+<table className="r-table">
           <thead><tr><th>Compliance Requirement</th><th className="c" style={{ width: '20%' }}>Compliant (Yes / No / NA)</th></tr></thead>
           <tbody>
             {COMPLIANCE_GROUPS.filter((g) => audit.compliance.some((c) => c.group === g)).flatMap((g) => [
@@ -203,6 +232,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             {audit.compliance.filter((c) => !COMPLIANCE_GROUPS.includes(c.group)).map((c, i) => <tr key={'o' + i}><td>{clean(c.requirement)}</td><td className="c">{clean(c.status)}</td></tr>)}
           </tbody>
         </table>
+        )}
       </section>
 
       {/* Section 7 */}
@@ -234,10 +264,12 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       {/* Section 8 */}
       <section className={at('s8')} data-sec="s8">
         <H>SECTION 8 — REPORT DISTRIBUTION AND ACTION TRACKING LOG</H>
-        <table className="r-table">
+        {cu.distribution ? <GridTable grid={cu.distribution} /> : (
+<table className="r-table">
           <thead><tr><th>Recipient</th><th>Role / Position</th><th>Date Issued</th><th>Mode</th><th>Signature / Ack.</th></tr></thead>
           <tbody>{audit.distribution.map((d, i) => <tr key={i}><td>{clean(d.recipient)}</td><td>{clean(d.role)}</td><td>{clean(d.date)}</td><td>{clean(d.mode)}</td><td>{clean(d.ack)}</td></tr>)}</tbody>
         </table>
+        )}
         <p className="r-center r-italic">“Moreover it is required in stewards, that a man be found faithful.” — 1 Corinthians 4:2</p>
         <p className="r-note r-center">This report and its working papers are retained for seven (7) years in line with ICPAU requirements.</p>
       </section>

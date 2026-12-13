@@ -213,3 +213,14 @@ textarea.input { line-height: 1.45; }
   .print-only { display: block; }
   .print-only .report { box-shadow: none; padding: 15mm 16mm; }
 }
+
+/* Pasted (free-form) tables */
+.grid-table th { padding: 3px 4px; }
+.head-cell { display: flex; align-items: center; gap: 2px; }
+.cell.head { font-weight: 700; color: var(--text); font-size: 12px; }
+.grid-table td { min-width: 90px; }
+.edit-table.grid-table { width: auto; min-width: 100%; }
+.grid-table td { min-width: 110px; }
+.grid-table .cell { min-width: 100px; }
+.table-tools { flex-wrap: wrap; }
+.table-tools .btn { white-space: nowrap; }

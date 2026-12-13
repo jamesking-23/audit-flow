@@ -22,8 +22,13 @@ export interface Finding {
   cause: string; risk: string; action: string; owner: string; due: string; repeated: boolean;
   showEvidence: boolean; evidence: EvidenceRow[]; showResponse: boolean; response: string;
 }
+/** A table pasted from Excel exactly as copied (any number of columns and rows). */
+export interface Grid { headers: string[]; rows: string[][] }
+
 export interface Audit {
   version: 1;
+  /** Tables replaced by a free-form paste, keyed by table: scope, income, expenditure, tithe, controls, compliance, distribution, ev:<findingId>. */
+  custom?: Record<string, Grid>;
   meta: Meta;
   scope: ScopeRow[];
   opinion: string;
@@ -169,3 +174,57 @@ export function findBrackets(a: Audit): string[] {
 }
 
 export const LIBRARY = OBSERVATIONS;
+
+// ---------- Free-form (pasted) tables ----------
+const isNum = (v: string) => /[0-9]/.test(v) && parseAmount(v) !== null && !/[a-z]{2,}/i.test(v.replace(/ugx|shs?/gi, ''));
+
+const NOT_MONEY = /\b(code|no\.?|number|num|#|ref|id|year|yr|date|qty|quantity|count|rank|s\/n|sn|item no|voucher no|receipt no)\b/i;
+const MONEY = /(ugx|shs|amount|amt|total|actual|budget|variance|collected|remitted|balance|value|cost|price|income|expenditure|paid|received|tithe|offering)/i;
+
+/** Columns that hold money: every filled cell is a number, and the heading or the figures look like amounts. */
+export function numericCols(g: Grid): boolean[] {
+  return g.headers.map((h, c) => {
+    const vals = g.rows.map((r) => (r[c] ?? '').trim()).filter(Boolean);
+    if (!vals.length || !vals.every(isNum)) return false;
+    if (NOT_MONEY.test(h) && !MONEY.test(h)) return false;
+    if (MONEY.test(h)) return true;
+    return vals.some((v) => /[,()]/.test(v) || Math.abs(parseAmount(v) ?? 0) >= 1000);
+  });
+}
+
+/** Column totals (null for columns that are not money). */
+export function gridTotals(g: Grid): (number | null)[] {
+  const num = numericCols(g);
+  return g.headers.map((_, c) => (num[c] ? g.rows.reduce((a, r) => a + (parseAmount(r[c] ?? '') ?? 0), 0) : null));
+}
+
+/** The main amount of a pasted money table: the "Actual" column if there is one, else the last amount column that is not a budget or variance. */
+export function gridMainTotal(g: Grid): number {
+  const t = gridTotals(g);
+  const idx = t.map((x, i) => (x !== null ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return 0;
+  const actual = idx.find((i) => /actual/i.test(g.headers[i]));
+  const plain = idx.filter((i) => !/variance|budget|difference|diff/i.test(g.headers[i]));
+  const pick = actual ?? (plain.length ? plain[plain.length - 1] : idx[idx.length - 1]);
+  return t[pick] ?? 0;
+}
+
+/** Where to write "TOTAL" in a pasted table's total row: the first column that is not money. */
+export function totalLabelCol(g: Grid): number {
+  const num = numericCols(g);
+  const i = num.findIndex((x) => !x);
+  return i < 0 ? -1 : i;
+}
+
+export function setCustom(a: Audit, key: string, g: Grid | null): Audit {
+  const custom = { ...(a.custom ?? {}) };
+  if (g) custom[key] = g; else delete custom[key];
+  return { ...a, custom };
+}
+
+/** Format a pasted cell for the report: amounts get thousands separators. */
+export function fmtCell(v: string, numeric: boolean): string {
+  if (!numeric) return clean(v);
+  const n = parseAmount(v);
+  return n === null ? clean(v) : fmtUGX(n);
+}
