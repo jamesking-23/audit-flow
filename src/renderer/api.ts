@@ -98,7 +98,7 @@ export const api: Bridge = desktop ?? {
   async exportPdf() { window.print(); return null; },
   async exportBytes({ bytes, suggestedName }) { download(bytes, suggestedName, 'application/octet-stream'); return { path: suggestedName }; },
   async print() { window.print(); return true; },
-  async version() { return '0.1.5 (preview)'; },
+  async version() { return '0.1.6 (preview)'; },
   async checkUpdates() {
     previewListeners.forEach((l) => l({ state: 'checking' }));
     setTimeout(() => previewListeners.forEach((l) => l({ state: 'dev' })), 900);
