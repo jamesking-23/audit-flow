@@ -69,7 +69,9 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "Audit Flow",
-      "artifactName": "AuditFlow-Setup-${version}.${ext}"
+      "artifactName": "AuditFlow-Setup-${version}.${ext}",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     },
     "portable": {
       "artifactName": "AuditFlow-Portable-${version}.${ext}"

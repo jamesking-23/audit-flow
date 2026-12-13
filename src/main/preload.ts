@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('auditflow', {
   listRecovery: () => ipcRenderer.invoke('recovery:list'),
   readRecovery: (id: string) => ipcRenderer.invoke('recovery:read', id),
   openRecoveryFolder: () => ipcRenderer.invoke('recovery:open-folder'),
+  openDataFolder: () => ipcRenderer.invoke('app:open-data-folder'),
   readSettings: () => ipcRenderer.invoke('settings:read'),
   writeSettings: (s: unknown) => ipcRenderer.invoke('settings:write', s),
   exportPdf: (name: string, info?: { author?: string; title?: string }) => ipcRenderer.invoke('export:pdf', name, info),

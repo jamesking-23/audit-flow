@@ -46,6 +46,7 @@ export function App() {
   const [recovered, setRecovered] = useState<string | null>(null);
   const latest = useRef({ audit, filePath, dirty });
   latest.current = { audit, filePath, dirty };
+  (window as unknown as { __afLatest?: object }).__afLatest = latest.current;
 
   const update = useCallback((fn: (a: Audit) => Audit) => { setAudit(fn); setDirty(true); }, []);
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
@@ -490,6 +491,7 @@ function Backstage(props: {
             <p><b>Audit Flow</b> version {version}</p>
             <p>Internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church. Works fully offline; your audits are saved only on this computer.</p>
             <p className="muted">Shortcuts: Ctrl+S save · Ctrl+Shift+S save as · Ctrl+O open · Ctrl+P print.</p>
+            {isDesktop && <p><button className="btn" onClick={() => api.openDataFolder()}>Open data folder</button> <span className="muted small">Autosave, recovery snapshots, settings and the log file (audit-flow.log).</span></p>}
           </div>
         )}
       </div>
@@ -563,7 +565,11 @@ function Updates({ settings, version, upd, onSaveSettings }: { settings: Setting
         {upd.state === 'downloading' && <div className="bar"><div style={{ width: `${upd.percent}%` }} /></div>}
         <div className="row">
           {upd.state === 'ready' ? (
-            <button className="btn primary pill" onClick={() => api.installUpdate()}><Icon name="update" size={18} color="#fff" />Restart to finish</button>
+            <button className="btn primary pill" onClick={async () => {
+              if (!window.confirm('Audit Flow will close, install the update and reopen by itself in about a minute. Your work is saved. Please don’t open Audit Flow again until it reopens.')) return;
+              api.writeAutosaveSync({ ...(window as unknown as { __afLatest?: object }).__afLatest });
+              api.installUpdate();
+            }}><Icon name="update" size={18} color="#fff" />Restart to finish</button>
           ) : upd.state === 'available' && !settings.autoUpdate ? (
             <button className="btn primary pill" onClick={() => api.downloadUpdate()}><Icon name="export" size={18} color="#fff" />Download update</button>
           ) : (

@@ -2,10 +2,29 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import { PDFDocument } from 'pdf-lib';
-import { promises as fs, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { promises as fs, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync, appendFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 let win: BrowserWindow | null = null;
+
+// ---------- Log file (userData/audit-flow.log) to diagnose start-up and update problems ----------
+function log(msg: string) {
+  try {
+    const f = path.join(app.getPath('userData'), 'audit-flow.log');
+    mkdirSync(path.dirname(f), { recursive: true });
+    if (existsSync(f) && statSync(f).size > 1_000_000) renameSync(f, `${f}.old`);
+    appendFileSync(f, `${new Date().toISOString()} v${app.getVersion()} ${msg}\n`);
+  } catch { /* logging must never stop the app */ }
+}
+process.on('uncaughtException', (err) => log(`uncaught: ${err?.stack || err}`));
+process.on('unhandledRejection', (err) => log(`unhandled: ${String((err as Error)?.stack || err)}`));
+
+// Only one Audit Flow at a time: opening it again (for example while an update installs) brings the open window forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+}
 const userDir = () => app.getPath('userData');
 const settingsPath = () => path.join(userDir(), 'settings.json');
 const autosavePath = () => path.join(userDir(), 'autosave.auditflow');
@@ -185,6 +204,7 @@ ipcMain.handle('print', async () => new Promise((resolve) => {
 }));
 
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('app:open-data-folder', () => shell.openPath(userDir()));
 ipcMain.handle('recovery:open-folder', async () => { await fs.mkdir(recoveryDir(), { recursive: true }); shell.openPath(recoveryDir()); });
 
 // ---------- Updates ----------
@@ -197,7 +217,8 @@ autoUpdater.on('update-available', (i) => send('update:status', { state: 'availa
 autoUpdater.on('update-not-available', () => send('update:status', { state: 'none' }));
 autoUpdater.on('download-progress', (p) => send('update:status', { state: 'downloading', percent: Math.round(p.percent) }));
 autoUpdater.on('update-downloaded', (i) => send('update:status', { state: 'ready', version: i.version }));
-autoUpdater.on('error', (err) => send('update:status', { state: 'error', message: String(err?.message || err) }));
+autoUpdater.on('error', (err) => { log(`update error: ${err?.stack || err}`); send('update:status', { state: 'error', message: String(err?.message || err) }); });
+autoUpdater.on('update-downloaded', (i) => log(`update downloaded: ${i.version}`));
 
 ipcMain.handle('update:check', async () => {
   if (!app.isPackaged) { send('update:status', { state: 'dev' }); return null; }
@@ -205,9 +226,18 @@ ipcMain.handle('update:check', async () => {
   return null;
 });
 ipcMain.handle('update:download', async () => { try { await autoUpdater.downloadUpdate(); } catch (err) { send('update:status', { state: 'error', message: String(err) }); } });
-ipcMain.handle('update:install', () => autoUpdater.quitAndInstall(false, true));
+// Restart to finish: work is already autosaved, so skip the "Save changes?" prompt (it would hold up the installer),
+// then install silently and reopen Audit Flow by itself.
+ipcMain.handle('update:install', () => {
+  log('installing update (user clicked Restart)');
+  closingConfirmed = true;
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+});
+// An update that installs when the app is closed normally must not be held up by the prompt either.
+app.on('before-quit', () => log('quitting'));
 
 app.whenReady().then(async () => {
+  log('start');
   const s = await readJSON<{ autoUpdate?: boolean }>(settingsPath(), {});
   autoUpdater.autoDownload = s.autoUpdate !== false;
   createWindow();

@@ -22,6 +22,7 @@ interface Bridge {
   listRecovery(): Promise<RecoveryItem[]>;
   readRecovery(id: string): Promise<{ audit: Audit; filePath?: string; savedAt?: string } | null>;
   openRecoveryFolder(): Promise<void>;
+  openDataFolder(): Promise<void>;
   readSettings(): Promise<Settings | null>;
   writeSettings(s: Settings): Promise<boolean>;
   exportPdf(name: string, info?: { author?: string; title?: string }): Promise<{ path: string } | null>;
@@ -91,6 +92,7 @@ export const api: Bridge = desktop ?? {
     try { return (JSON.parse(localStorage.getItem('af.recovery') || '[]') as { id: string; audit: Audit; savedAt: string }[]).find((r) => r.id === id) ?? null; } catch { return null; }
   },
   async openRecoveryFolder() { /* browser preview */ },
+  async openDataFolder() { /* browser preview */ },
   async readSettings() { try { const t = localStorage.getItem('af.settings'); return t ? JSON.parse(t) : null; } catch { return null; } },
   async writeSettings(s) { try { localStorage.setItem('af.settings', JSON.stringify(s)); } catch { /* ignore */ } return true; },
   async exportPdf() { window.print(); return null; },
