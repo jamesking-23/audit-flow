@@ -39,16 +39,17 @@ export function sampleAudit(): Audit {
   const comp = ['Yes', 'No', 'No', 'No', 'NA', 'NA', 'No', 'No', 'No', 'Yes'];
   a.compliance = a.compliance.map((c, i) => ({ ...c, status: comp[i] ?? '' }));
 
-  const ko = (title: string, condition: string, c: number[], r: number[], ac: number[]): KeyObservation => {
+  // cd: condition picks (numbers) and/or typed conditions (text).
+  const ko = (title: string, cd: (number | string)[], c: number[], r: number[], ac: number[]): KeyObservation => {
     const t = KEY_OBSERVATIONS.find((k) => k.title === title)!;
-    return { id: uid(), title, condition, causes: c.map((i) => t.causes[i]), risks: r.map((i) => t.risks[i]), actions: ac.map((i) => t.actions[i]) };
+    return { id: uid(), title, condition: '', conditions: cd.map((x) => (typeof x === 'number' ? t.conditions[x] : x)), causes: c.map((i) => t.causes[i]), risks: r.map((i) => t.risks[i]), actions: ac.map((i) => t.actions[i]) };
   };
-  const k1 = ko('Irregular Banking of Finances', 'Collections were banked on average every three weeks, and UGX 570,000 was spent before banking.', [0, 2], [0, 1], [0, 1]);
-  const k2 = ko('Bank Reconciliation Not Prepared Timely', 'No bank reconciliation was prepared for any month in 2025.', [0], [0, 2], [0, 2]);
-  const k3 = ko('Payment Vouchers Lack Supporting Documentation', 'Eleven of thirty payment vouchers tested had no receipt or invoice attached.', [0], [0, 1], [0]);
-  const k4 = ko('Lack of Cheque Payment Vouchers', 'Cheque payments were made without a voucher recording who authorised the payment, why, and who received it.', [0], [0], [0]);
-  const k5 = ko('No Budget Prepared', 'No budget was prepared or approved for 2025.', [0], [0, 1], [0]);
-  const k6 = ko('Filing System Needs to Be Improved', 'Vouchers, bank slips and receipt books are kept loose in a carton.', [0, 1], [0], [0, 1]);
+  const k1 = ko('Irregular Banking of Finances', [1, 2], [0, 2], [0, 1], [0, 1]);
+  const k2 = ko('Bank Reconciliation Not Prepared Timely', [0], [0, 1], [0, 2], [0, 2, 3]);
+  const k3 = ko('Payment Vouchers Lack Supporting Documentation', ['Eleven of thirty payment vouchers tested had no receipt or invoice attached.', 1], [0, 3], [0, 1], [0, 3]);
+  const k4 = ko('Lack of Cheque Payment Vouchers', [0], [0], [0], [0, 2]);
+  const k5 = ko('No Budget Prepared', [0], [0], [0, 2], [0, 1]);
+  const k6 = ko('Filing System Needs to Be Improved', [0, 1], [0, 1], [0, 1], [0, 1]);
   a.keyObservations = [k1, k2, k3, k4, k5, k6];
 
   // Extra Section 5 detail on the first finding.

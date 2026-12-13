@@ -3,7 +3,7 @@ import {
   DEFAULT_CONTROLS, DEFAULT_COMPLIANCE, MONTHS, DUE_BY_RATING,
   AUDIT_AREAS, type Rating,
 } from './data/library';
-import { findKeyObs, KEY_DETAILS } from './data/keyObservations';
+import { findKeyObs, KEY_DETAILS, detailOf } from './data/keyObservations';
 
 export interface Meta {
   churchName: string; address: string; district: string; regNo: string; ngoNo: string;
@@ -28,7 +28,15 @@ export interface Finding {
   showEvidence: boolean; evidence: EvidenceRow[]; showResponse: boolean; response: string;
 }
 /** A Section 2.3 key observation. Causes, risks and actions can each hold one or more items. */
-export interface KeyObservation { id: string; title: string; condition: string; causes: string[]; risks: string[]; actions: string[] }
+export interface KeyObservation {
+  id: string; title: string;
+  /** Picked or typed conditions (one or more). `condition` is the single free-text field used by older versions. */
+  conditions?: string[]; condition: string;
+  causes: string[]; risks: string[]; actions: string[];
+}
+
+/** A key observation's conditions, whichever version saved it. */
+export const conditionsOf = (k: KeyObservation): string[] => (k.conditions ?? (k.condition ? [k.condition] : []));
 
 /** A table pasted from Excel exactly as copied (any number of columns and rows). */
 export interface Grid { headers: string[]; rows: string[][] }
@@ -75,7 +83,7 @@ export function newFinding(id: string = uid()): Finding {
 }
 
 export function newKeyObservation(title = ''): KeyObservation {
-  return { id: uid(), title, condition: '', causes: [], risks: [], actions: [] };
+  return { id: uid(), title, conditions: [], condition: '', causes: [], risks: [], actions: [] };
 }
 
 export function blankAudit(settings?: Settings): Audit {
@@ -264,12 +272,17 @@ export function findingsView(a: Audit): FindingView[] {
     const d = t ? KEY_DETAILS[t.title] : undefined;
     const std = (items: string[], opts: string[]) => items.filter((i) => opts.includes(i));
     const cus = (items: string[], opts: string[]) => items.filter((i) => !opts.includes(i));
-    const opts = t ?? { causes: [], risks: [], actions: [] };
+    const opts = t ?? { conditions: [], causes: [], risks: [], actions: [] };
+    const conds = conditionsOf(k);
+    // Section 5 gets the detailed wording of each standard phrase picked in 2.3.
+    const detail = (items: string[], o: string[], field: 'conditions' | 'causes' | 'risks' | 'actions') =>
+      std(items, o).map((x) => detailOf(k.title, field, x)).join('\n');
     const from23 = {
-      condition: k.condition,
-      cause: std(k.causes, opts.causes).join('\n'),
-      risk: std(k.risks, opts.risks).join('\n'),
-      action: std(k.actions, opts.actions).join('\n'),
+      // Conditions are the facts observed: standard ones get their detailed wording, typed ones are used as typed.
+      condition: conds.map((x) => (opts.conditions.includes(x) ? detailOf(k.title, 'conditions', x) : x)).join('\n'),
+      cause: detail(k.causes, opts.causes, 'causes'),
+      risk: detail(k.risks, opts.risks, 'risks'),
+      action: detail(k.actions, opts.actions, 'actions'),
     };
     const needs: string[] = [];
     if (!t) {
@@ -318,8 +331,12 @@ export function migrate(a: Audit): Audit {
   const kobs = [...(a.keyObservations ?? [])];
   for (const f of a.findings) {
     if (!kobs.some((k) => k.id === f.id)) {
-      kobs.push({ id: f.id, title: f.title, condition: f.condition, causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] });
+      kobs.push({ id: f.id, title: f.title, conditions: f.condition ? [f.condition] : [], condition: '', causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] });
     }
+  }
+  // Older versions kept one free-text condition per key observation; it becomes the first item of the list.
+  for (let i = 0; i < kobs.length; i++) {
+    if (!kobs[i].conditions) kobs[i] = { ...kobs[i], conditions: kobs[i].condition ? [kobs[i].condition] : [], condition: '' };
   }
   const findings = a.findings.filter((f) => kobs.some((k) => k.id === f.id));
   // "Uganda Union Mission" is no longer part of the report: drop the unused default distribution row.

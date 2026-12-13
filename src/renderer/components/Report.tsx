@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import type { Audit } from '../model';
 import {
-  clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView,
+  clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView, conditionsOf,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, type Grid,
 } from '../model';
 import { RATINGS, STANDARDS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
@@ -151,7 +151,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             <div className="r-obs-title">{i + 1}. {clean(k.title)}</div>
             <table className="r-obs-table">
               <tbody>
-                {([['CONDITION', k.condition ? [k.condition] : []], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => (
+                {([['CONDITION', conditionsOf(k)], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => (
                   <tr key={label}><th>{label}</th><td>{items.filter((x) => clean(x)).length > 1
                     ? items.filter((x) => clean(x)).map((x, j) => <div key={j} className="r-obs-item">• {clean(x)}</div>)
                     : clean(items[0]) || <Blank w={200} />}</td></tr>

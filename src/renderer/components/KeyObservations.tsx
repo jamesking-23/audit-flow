@@ -1,9 +1,8 @@
 // Section 2.3 Key Observations editor: pick an observation, then tap one or more causes, risks and actions.
 import { useEffect, useRef, useState } from 'react';
 import type { Audit, KeyObservation } from '../model';
-import { newKeyObservation, findingsView } from '../model';
+import { newKeyObservation, findingsView, conditionsOf } from '../model';
 import { KEY_OBSERVATIONS, findKeyObs } from '../data/keyObservations';
-import { Area } from './ui';
 import { Icon } from './Icon';
 
 type Upd = (fn: (a: Audit) => Audit) => void;
@@ -39,9 +38,7 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
             <button className="icon-btn" aria-label="Move down" disabled={i === list.length - 1} onClick={() => move(i, 1)}><Icon name="down" size={16} /></button>
             <button className="icon-btn" aria-label="Delete observation" onClick={() => remove(k.id, i + 1)}><Icon name="trash" size={16} /></button>
           </div>
-          <label className="field"><span className="field-label">Condition</span>
-            <Area rows={2} value={k.condition} onChange={(condition) => patch(k.id, { condition })} placeholder="What was observed" />
-          </label>
+          <MultiPick label="Condition" options={findKeyObs(k.title)?.conditions ?? []} value={conditionsOf(k)} onChange={(conditions) => patch(k.id, { conditions, condition: '' })} />
           <MultiPick label="Cause" options={findKeyObs(k.title)?.causes ?? []} value={k.causes} onChange={(causes) => patch(k.id, { causes })} />
           <MultiPick label="Risk" options={findKeyObs(k.title)?.risks ?? []} value={k.risks} onChange={(risks) => patch(k.id, { risks })} />
           <MultiPick label="Action required" options={findKeyObs(k.title)?.actions ?? []} value={k.actions} onChange={(actions) => patch(k.id, { actions })} />

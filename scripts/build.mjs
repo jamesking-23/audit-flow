@@ -33,4 +33,7 @@ await build({
 copyFileSync('src/renderer/index.html', 'dist/index.html');
 copyFileSync('src/renderer/styles.css', 'dist/styles.css');
 copyFileSync('build/icon.png', 'dist/icon.png');
+mkdirSync('dist/fonts', { recursive: true });
+copyFileSync('src/renderer/fonts/UnifrakturMaguntia-Book.ttf', 'dist/fonts/UnifrakturMaguntia-Book.ttf');
+copyFileSync('src/renderer/fonts/UnifrakturMaguntia-OFL.txt', 'dist/fonts/UnifrakturMaguntia-OFL.txt');
 console.log('Build complete → dist/');

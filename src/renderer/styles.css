@@ -1,7 +1,9 @@
+/* Old English (blackletter) font for the Audit Flow initials. UnifrakturMaguntia, SIL Open Font Licence (see fonts/UnifrakturMaguntia-OFL.txt). */
+@font-face { font-family: "AF Blackletter"; src: url("fonts/UnifrakturMaguntia-Book.ttf") format("truetype"); font-display: block; }
 /* Audit Flow — Classic Navy. App chrome uses the system UI font (Segoe UI on Windows) so it works offline. */
 :root {
   --navy: #1E3A5F; --navy-2: #2B4C77; --navy-soft: #DCE5F0; --bg: #F3F4F6; --surface: #FFFFFF; --panel: #F6F7F9;
-  --text: #1B1F24; --muted: #57606A; --border: #D9DDE2; --desk: #E4E7EB;
+  --text: #1B1F24; --muted: #57606A; --border: #D9DDE2; --desk: #FFFFFF;
   --crit: #8A1C1C; --sig: #9A4A0A; --mod: #1E3A5F; --adv: #2F6B3F;
   --ui: "Segoe UI", "Source Sans 3", system-ui, -apple-system, sans-serif;
 }
@@ -22,7 +24,7 @@ button { font: inherit; color: inherit; }
 .titlebar { padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 14px); }
 .titlebar button, .titlebar a { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
-.logo { width: 22px; height: 22px; border-radius: 6px; background: #fff; color: var(--navy); font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.logo { width: 24px; height: 24px; border-radius: 6px; background: #fff; color: var(--navy); font-family: "Old English Text MT", "AF Blackletter", serif; font-size: 15px; font-weight: 400; line-height: 1; display: flex; align-items: center; justify-content: center; padding-top: 1px; letter-spacing: -.5px; }
 .titlebar .file, .titlebar .who { opacity: .85; }
 
 /* Ribbon */
@@ -134,7 +136,7 @@ textarea.input { line-height: 1.45; }
 .page-wrap { width: 210mm; margin: 0 auto; }
 
 /* ---------- The report: laid out like the CUC sample, strictly black on white ---------- */
-.report { background: #fff; color: #000; font-family: "Segoe UI", Arial, "Helvetica Neue", sans-serif; font-size: 9.5pt; line-height: 1.45; padding: 20mm 17mm; box-shadow: 0 3px 14px rgba(0,0,0,.18); }
+.report { background: #fff; color: #000; font-family: "Segoe UI", Arial, "Helvetica Neue", sans-serif; font-size: 9.5pt; line-height: 1.45; padding: 20mm 17mm; }
 .report * { color: #000 !important; border-color: #000 !important; }
 .report section { margin-bottom: 7mm; scroll-margin-top: 10px; }
 .report p { margin: 0 0 6px; }
@@ -229,7 +231,7 @@ textarea.input { line-height: 1.45; }
 /* Printed pages: every page gets top, bottom and side margins (not just the first). */
 @page { size: A4; margin: 20mm 17mm 20mm 17mm; }
 @media print {
-  html, body, #root { height: auto; background: #fff; }
+  html, body, #root { height: auto; background: #fff !important; }
   .app { display: block; height: auto; overflow: visible; }
   .app > *:not(.print-only) { display: none !important; }
   .print-only { display: block; }

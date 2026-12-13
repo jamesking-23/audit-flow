@@ -6,7 +6,7 @@ import {
 } from 'docx';
 import type { Audit } from './model';
 import {
-  clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView,
+  clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, findingsView, conditionsOf,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, type Grid,
 } from './model';
 import { RATINGS, STANDARDS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from './data/library';
@@ -151,7 +151,7 @@ export async function buildDocx(a: Audit, author = ''): Promise<ArrayBuffer> {
   if (!kobs.length) body.push(p('No key observations recorded.'));
   kobs.forEach((k, i) => {
     body.push(p(`${i + 1}. ${clean(k.title)}`, { bold: true, size: 20, before: 100, after: 40 }));
-    const rowsK = ([['CONDITION', k.condition ? [k.condition] : []], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => {
+    const rowsK = ([['CONDITION', conditionsOf(k)], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => {
       const vals = items.map(clean).filter(Boolean);
       return row([
         cell(label, { bold: true, width: 22, noBorder: true }),
