@@ -4,7 +4,7 @@ import {
   TextRun, WidthType, PageOrientation,
 } from 'docx';
 import type { Audit } from './model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from './model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from './model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from './data/library';
 
 const BLACK = '000000';
@@ -104,11 +104,22 @@ export async function buildDocx(a: Audit): Promise<ArrayBuffer> {
     ...RATINGS.map((r, i) => row([cell(r.label, { bold: true }), cell(r.definition), cell(String(counts[i].found), { center: true }), cell(String(counts[i].repeated), { center: true }), cell(r.within)])),
     row([cell('TOTAL', { bold: true }), cell(''), cell(String(a.findings.length), { center: true, bold: true }), cell(String(a.findings.filter((f) => f.repeated).length), { center: true, bold: true }), cell('')])]));
   body.push(h3('2.3 Key Observations'));
-  if (!a.findings.length) body.push(p('No findings recorded.'));
-  a.findings.forEach((f, i) => body.push(new Paragraph({
-    spacing: { after: 80 },
-    children: [run(`${i + 1}. `), run(clean(f.title), { bold: true }), run(` (${RATINGS.find((r) => r.id === f.rating)?.label}). ${clean(f.condition)} ${clean(f.cause) ? `Cause: ${clean(f.cause)} ` : ''}${clean(f.risk) ? `Risk: ${clean(f.risk)} ` : ''}${clean(f.action) ? `Action: ${clean(f.action)}` : ''}`)],
-  })));
+  const kobs = keyObsForReport(a);
+  if (!kobs.length) body.push(p('No key observations recorded.'));
+  const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+  const noBorders = { top: none, bottom: none, left: none, right: none };
+  kobs.forEach((k, i) => {
+    body.push(p(`${i + 1}. ${clean(k.title)}`, { bold: true, size: 22, after: 40 }));
+    const rowsK = ([['CONDITION', k.condition ? [k.condition] : []], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => {
+      const vals = items.map(clean).filter(Boolean);
+      return new TableRow({ children: [
+        new TableCell({ borders: noBorders, width: { size: 22, type: WidthType.PERCENTAGE }, children: [new Paragraph({ children: [run(label, { bold: true, size: 20 })] })] }),
+        new TableCell({ borders: noBorders, width: { size: 78, type: WidthType.PERCENTAGE }, children: (vals.length ? vals : [LINE]).map((v) => new Paragraph({ children: [run(vals.length > 1 ? `• ${v}` : v, { size: 20 })] })) }),
+      ] });
+    });
+    body.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none }, rows: rowsK }));
+    body.push(p('', { after: 80 }));
+  });
 
   // Section 3
   body.push(h2('SECTION 3 — FINANCIAL PERFORMANCE OVERVIEW'));

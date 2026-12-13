@@ -1,6 +1,8 @@
 // Sample audit: Kaleerwe SDA Church (illustrative figures for demonstration and training).
 import { blankAudit, newFinding, type Audit } from '../model';
 import { OBSERVATIONS } from './library';
+import { KEY_OBSERVATIONS } from './keyObservations';
+import { uid } from '../model';
 
 const obs = (title: string) => OBSERVATIONS.find((o) => o.title === title)!;
 
@@ -61,6 +63,16 @@ export function sampleAudit(): Audit {
   const f6 = newFinding(obs('Need to Improve Filing System'));
   f6.condition = 'Vouchers, bank slips and receipts books are kept loose in a carton.';
   a.findings = [f1, f2, f3, f4, f5, f6];
+  const ko = (title: string, condition: string, c: number[], r: number[], ac: number[]) => {
+    const t = KEY_OBSERVATIONS.find((k) => k.title === title)!;
+    return { id: uid(), title, condition, causes: c.map((i) => t.causes[i]), risks: r.map((i) => t.risks[i]), actions: ac.map((i) => t.actions[i]) };
+  };
+  a.keyObservations = [
+    ko('Irregular Banking of Finances', 'Collections were banked on average every three weeks, and UGX 570,000 was spent before banking.', [0, 2], [0, 1], [0, 1]),
+    ko('Bank Reconciliation Not Prepared Timely', 'No bank reconciliation was prepared for any month in 2025.', [0], [0, 2], [0, 2]),
+    ko('No Budget Prepared', 'No budget was prepared or approved for 2025.', [0], [0, 1], [0]),
+    ko('Lack of Cheque Payment Vouchers', 'Cheque payments were made without a voucher recording who authorised the payment, why, and who received it.', [0], [0], [0]),
+  ];
   a.includeMatrix = true;
   return a;
 }

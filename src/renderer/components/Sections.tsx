@@ -3,6 +3,7 @@ import type { Audit, Meta, ScopeRow, AmountRow, TitheRow, ControlRow, Compliance
 import { fmtUGX, sum, ratingCounts, setCustom, gridMainTotal, type Grid } from '../model';
 import { AUDIT_AREAS, CONTROL_GROUPS, COMPLIANCE_GROUPS, OPINIONS, RATINGS, STANDARDS, MONTHS } from '../data/library';
 import { EditableTable, Field, Text, Area, Section, Select } from './ui';
+import { KeyObservationsEditor } from './KeyObservations';
 
 type Upd = (fn: (a: Audit) => Audit) => void;
 
@@ -93,7 +94,7 @@ export function Section2({ audit, update }: { audit: Audit; update: Upd }) {
         </table>
       </Section>
       <Section kicker="2.3" title="Key observations">
-        <p className="muted">Written automatically from each finding’s condition, cause, risk and action.</p>
+        <KeyObservationsEditor audit={audit} update={update} />
       </Section>
     </>
   );

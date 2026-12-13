@@ -22,6 +22,9 @@ export interface Finding {
   cause: string; risk: string; action: string; owner: string; due: string; repeated: boolean;
   showEvidence: boolean; evidence: EvidenceRow[]; showResponse: boolean; response: string;
 }
+/** A Section 2.3 key observation. Causes, risks and actions can each hold one or more items. */
+export interface KeyObservation { id: string; title: string; condition: string; causes: string[]; risks: string[]; actions: string[] }
+
 /** A table pasted from Excel exactly as copied (any number of columns and rows). */
 export interface Grid { headers: string[]; rows: string[][] }
 
@@ -29,6 +32,8 @@ export interface Audit {
   version: 1;
   /** Tables replaced by a free-form paste, keyed by table: scope, income, expenditure, tithe, controls, compliance, distribution, ev:<findingId>. */
   custom?: Record<string, Grid>;
+  /** Section 2.3. When empty, the report lists the Section 5 findings in the same layout. */
+  keyObservations?: KeyObservation[];
   meta: Meta;
   scope: ScopeRow[];
   opinion: string;
@@ -227,4 +232,10 @@ export function fmtCell(v: string, numeric: boolean): string {
   if (!numeric) return clean(v);
   const n = parseAmount(v);
   return n === null ? clean(v) : fmtUGX(n);
+}
+
+/** What Section 2.3 prints: the key observations entered, or the findings when none were entered. */
+export function keyObsForReport(a: Audit): KeyObservation[] {
+  if (a.keyObservations?.length) return a.keyObservations;
+  return a.findings.map((f) => ({ id: f.id, title: f.title, condition: f.condition, causes: f.cause ? [f.cause] : [], risks: f.risk ? [f.risk] : [], actions: f.action ? [f.action] : [] }));
 }

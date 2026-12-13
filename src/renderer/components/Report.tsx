@@ -2,7 +2,7 @@
 // blank fields print as clean lines. Used for the live preview, printing and PDF.
 import type { ReactNode } from 'react';
 import type { Audit } from '../model';
-import { clean, fmtUGX, sum, ratingCounts, findingRef, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from '../model';
+import { clean, fmtUGX, sum, ratingCounts, findingRef, keyObsForReport, numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, type Grid } from '../model';
 import { RATINGS, STANDARDS, OPINIONS, MANAGEMENT_RESPONSIBILITY, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 
 const Blank = ({ w = 120 }: { w?: number }) => <span className="r-blank" style={{ width: w }} />;
@@ -108,16 +108,20 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
           </tbody>
         </table>
         <H3>2.3 Key Observations</H3>
-        {audit.findings.length === 0 ? <p>No findings recorded.</p> : (
-          <ol className="r-list">
-            {audit.findings.map((f) => (
-              <li key={f.id}>
-                <b>{clean(f.title)}</b> ({RATINGS.find((r) => r.id === f.rating)?.label}). {clean(f.condition)} {clean(f.cause) && <>Cause: {clean(f.cause)} </>}
-                {clean(f.risk) && <>Risk: {clean(f.risk)} </>}{clean(f.action) && <>Action: {clean(f.action)}</>}
-              </li>
-            ))}
-          </ol>
-        )}
+        {keyObsForReport(audit).length === 0 ? <p>No key observations recorded.</p> : keyObsForReport(audit).map((k, i) => (
+          <div key={k.id} className="r-obs">
+            <div className="r-obs-title">{i + 1}. {clean(k.title)}</div>
+            <table className="r-obs-table">
+              <tbody>
+                {([['CONDITION', k.condition ? [k.condition] : []], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).map(([label, items]) => (
+                  <tr key={label}><th>{label}</th><td>{items.filter((x) => clean(x)).length > 1
+                    ? items.filter((x) => clean(x)).map((x, j) => <div key={j} className="r-obs-item">• {clean(x)}</div>)
+                    : clean(items[0]) || <Blank w={200} />}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
       </section>
 
       {/* Section 3 */}

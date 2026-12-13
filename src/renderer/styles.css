@@ -224,3 +224,31 @@ textarea.input { line-height: 1.45; }
 .grid-table .cell { min-width: 100px; }
 .table-tools { flex-wrap: wrap; }
 .table-tools .btn { white-space: nowrap; }
+
+/* Section 2.3 key observations */
+.kobs { display: flex; flex-direction: column; gap: 12px; }
+.kob { gap: 10px; }
+.kob-no { font-weight: 700; font-size: 16px; color: var(--navy); width: 22px; }
+.kob-title { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.multipick { position: relative; }
+.mp-anchor { position: relative; }
+.mp-button { display: flex; align-items: center; text-align: left; cursor: pointer; }
+.mp-panel { position: absolute; top: 100%; left: 0; right: 0; z-index: 25; margin-top: 2px; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); max-height: 340px; overflow: auto; padding: 4px; }
+.mp-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 5px; cursor: pointer; font-size: 13px; line-height: 1.4; width: 100%; text-align: left; border: 0; background: transparent; }
+.mp-option:hover { background: var(--panel); }
+.mp-option.on { background: #F0F5FB; }
+.mp-option input { margin-top: 2px; accent-color: var(--navy); }
+.mp-add { color: var(--navy); font-weight: 600; border-top: 1px solid #EEF0F2; border-radius: 0 0 5px 5px; align-items: center; }
+.mp-custom { padding: 8px; border-top: 1px solid #EEF0F2; display: flex; flex-direction: column; gap: 6px; }
+.mp-empty { padding: 8px; }
+.mp-chosen { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mp-chosen li { display: flex; align-items: flex-start; gap: 4px; background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--navy); border-radius: 5px; padding: 6px 6px 6px 10px; font-size: 13px; }
+
+/* 2.3 in the report: numbered heading, then label / text rows without borders */
+.r-obs { margin: 6px 0 10px; page-break-inside: avoid; }
+.r-obs-title { font-weight: 700; font-size: 11pt; margin-bottom: 3px; }
+.r-obs-table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.r-obs-table th { width: 32mm; text-align: left; vertical-align: top; font-weight: 700; padding: 1px 8px 1px 0; white-space: nowrap; }
+.r-obs-table td { vertical-align: top; padding: 1px 0; }
+.r-obs-item { margin-bottom: 1px; }
+.mp-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-top: 1px solid #EEF0F2; position: sticky; bottom: -4px; background: #fff; }
