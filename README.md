@@ -28,10 +28,8 @@ The app is not code-signed yet, so Windows SmartScreen may warn on first run. Ch
 ## Publishing an update
 
 1. Raise `version` in `package.json` (for example 0.1.0 → 0.2.0) and commit.
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Either push a tag (`git tag v0.2.0 && git push origin v0.2.0`) or open **Actions › Build Windows app › Run workflow** and tick **Publish**.
 3. The workflow publishes a GitHub Release. Installed apps pick it up the next time they are online.
-
-> Auto-update downloads from GitHub Releases, which must be publicly readable. While this repository is private, publish releases to a public releases-only repository or make this one public.
 
 ## Developing
 
