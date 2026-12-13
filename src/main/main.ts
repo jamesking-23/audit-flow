@@ -1,6 +1,7 @@
 // Electron main process: window, local files (.auditflow), settings, PDF/print, auto-update.
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { PDFDocument } from 'pdf-lib';
 import { promises as fs, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -149,12 +150,24 @@ ipcMain.handle('settings:write', async (_e, s: { autoUpdate?: boolean }) => {
 });
 
 // ---------- Output ----------
-ipcMain.handle('export:pdf', async (_e, suggestedName: string) => {
+ipcMain.handle('export:pdf', async (_e, suggestedName: string, info?: { author?: string; title?: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
   if (r.canceled || !r.filePath) return null;
   // Page margins come from the report's print style (20 mm top and bottom on every page).
   const pdf = await win!.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
-  await fs.writeFile(r.filePath, pdf);
+  // Write the auditor's name (File › My details) into the PDF's properties as its author.
+  let bytes: Uint8Array = pdf;
+  try {
+    const doc = await PDFDocument.load(pdf);
+    const author = info?.author?.trim() || 'Audit Flow';
+    doc.setAuthor(author);
+    doc.setTitle(info?.title || 'Internal Audit Report');
+    doc.setSubject('Internal Audit Report — Central Uganda Conference');
+    doc.setCreator('Audit Flow');
+    doc.setProducer('Audit Flow');
+    bytes = await doc.save();
+  } catch { /* keep the plain PDF if properties cannot be set */ }
+  await fs.writeFile(r.filePath, bytes);
   shell.openPath(r.filePath);
   return { path: r.filePath };
 });

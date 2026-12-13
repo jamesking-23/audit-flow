@@ -24,7 +24,7 @@ interface Bridge {
   openRecoveryFolder(): Promise<void>;
   readSettings(): Promise<Settings | null>;
   writeSettings(s: Settings): Promise<boolean>;
-  exportPdf(name: string): Promise<{ path: string } | null>;
+  exportPdf(name: string, info?: { author?: string; title?: string }): Promise<{ path: string } | null>;
   exportBytes(a: { bytes: ArrayBuffer; suggestedName: string; ext: string; label: string }): Promise<{ path: string } | null>;
   print(): Promise<boolean>;
   version(): Promise<string>;

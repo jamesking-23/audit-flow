@@ -142,9 +142,9 @@ export function App() {
     if (dirty && !window.confirm('This audit has unsaved changes. Load the sample anyway? (Your changes stay in File › Recover.)')) return;
     setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
-  const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf')); if (r) say('PDF saved'); };
+  const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Internal Audit Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
   const word = async () => {
-    const bytes = await buildDocx(audit);
+    const bytes = await buildDocx(audit, settings.fullName);
     const r = await api.exportBytes({ bytes, suggestedName: suggested('.docx'), ext: 'docx', label: 'Word document' });
     if (r) { say('Word document saved'); setBackstage(null); }
   };
@@ -198,10 +198,11 @@ export function App() {
     const btn = document.querySelector<HTMLButtonElement>('.editor .table-tools .btn');
     if (btn) btn.click(); else say('Open a section with a table first (1, 3, 4, 6 or 8)');
   };
-  const clickAddRow = () => {
-    const btns = document.querySelectorAll<HTMLButtonElement>('.editor .table-tools .btn');
-    if (btns[1]) btns[1].click(); else say('Open a section with a table first');
+  const clickTool = (label: string) => {
+    const btn = [...document.querySelectorAll<HTMLButtonElement>('.editor .table-tools .btn')].find((b) => b.textContent?.startsWith(label));
+    if (btn) btn.click(); else say('Open a section with a table first');
   };
+  const clickAddRow = () => clickTool('Add row');
   const groups: { name: string; btns: Btn[] }[][] = [
     [],
     [
@@ -233,7 +234,7 @@ export function App() {
       ] },
     ],
     [
-      { name: 'Excel', btns: [{ icon: 'grid', label: 'Paste table', run: clickPaste, disabled: !tableSection && sec !== 's5' }] },
+      { name: 'Excel', btns: [{ icon: 'grid', label: 'Paste table', run: clickPaste, disabled: !tableSection && sec !== 's5' }, { icon: 'copy', label: 'Copy table', run: () => clickTool('Copy'), disabled: !tableSection && sec !== 's5' }] },
       { name: 'Rows', btns: [{ icon: 'rowAdd', label: 'Add row', run: clickAddRow, disabled: !tableSection }] },
       { name: 'Go to table', btns: [
         { icon: 'table', label: 'Scope', run: () => setSec('s1') },

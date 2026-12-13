@@ -98,6 +98,33 @@ export function toGrid(data: string[][], fallbackHeaders: string[]): Grid {
   return { headers, rows: data };
 }
 
+/** Turn a table into clipboard data Excel understands: tab-separated text plus an HTML table. */
+export function tableToClipboard(headers: string[], rows: (string | number | null)[][]) {
+  const cellText = (v: string | number | null) => {
+    const t = v === null || v === undefined ? '' : String(v);
+    return /[\t\n"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const tsv = [headers, ...rows].map((r) => r.map(cellText).join('\t')).join('\r\n');
+  const esc = (v: string | number | null) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((c) => (typeof c === 'number' ? `<td style="mso-number-format:'\\#\\,\\#\\#0'">${c}</td>` : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('')}</tbody></table>`;
+  return { tsv, html };
+}
+
+export async function copyTable(headers: string[], rows: (string | number | null)[][]): Promise<boolean> {
+  const { tsv, html } = tableToClipboard(headers, rows);
+  try {
+    if ('ClipboardItem' in window) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([tsv], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    } else {
+      await navigator.clipboard.writeText(tsv);
+    }
+    return true;
+  } catch {
+    try { await navigator.clipboard.writeText(tsv); return true; } catch { return false; }
+  }
+}
+
 export interface Col<T> {
   key: keyof T & string;
   label: string;
@@ -120,7 +147,16 @@ export function EditableTable<T extends Record<string, unknown>>({
   custom?: Grid; onCustom?: (g: Grid | null) => void; totals?: boolean;
 }) {
   const [paste, setPaste] = useState(false);
+  const [copied, setCopied] = useState<'' | 'ok' | 'fail'>('');
   const set = (i: number, k: string, v: unknown) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  // Copy the table as shown (with its headings) so it can be pasted into Excel, edited, and pasted back.
+  const copy = async () => {
+    const ok = custom
+      ? await copyTable(custom.headers, custom.rows.map((r) => r.map((c) => { const n = parseAmount(c); return n !== null && /^[\d,.()\s-]+$/.test(c) ? n : c; })))
+      : await copyTable(cols.map((c) => c.label), rows.map((r) => cols.map((c) => (c.kind === 'amount' ? (r[c.key] as number | null) : String(r[c.key] ?? '')))));
+    setCopied(ok ? 'ok' : 'fail');
+    window.setTimeout(() => setCopied(''), 2500);
+  };
 
   const apply = (data: string[][]) => {
     setPaste(false);
@@ -152,6 +188,7 @@ export function EditableTable<T extends Record<string, unknown>>({
     <div className="table-block" onPaste={onPaste}>
       <div className="table-tools">
         <button className="btn ghost" onClick={() => setPaste(true)}><Icon name="grid" size={16} />{pasteLabel ?? 'Paste from Excel'}</button>
+        <button className="btn ghost" onClick={copy}><Icon name="copy" size={16} />{copied === 'ok' ? 'Copied — paste into Excel' : copied === 'fail' ? 'Copy failed' : 'Copy for Excel'}</button>
         {custom ? (
           <>
             <button className="btn ghost" onClick={() => onCustom?.({ ...custom, rows: [...custom.rows, custom.headers.map(() => '')] })}><Icon name="rowAdd" size={16} />Add row</button>

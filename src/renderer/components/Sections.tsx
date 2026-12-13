@@ -49,6 +49,7 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
           {F('Audit supervisor', 'supervisor')}
           {F('Conference Treasurer', 'confTreasurer')}
           {F('Prepared by', 'preparedBy')}
+          <Field label="Auditor’s designation"><Text value={m.auditorDesignation ?? ''} onChange={set('auditorDesignation')} placeholder="Conference Internal Auditor" /></Field>
           {F('Report reference no.', 'refNo', 'CUC-IA-2026-001')}
           {F('Report date', 'reportDate', 'DD/MM/YYYY')}
         </div>

@@ -9,7 +9,7 @@ export interface Meta {
   churchName: string; address: string; district: string; regNo: string; ngoNo: string;
   treasurer: string; chairperson: string; periodFrom: string; periodTo: string; fieldVisit: string;
   leadAuditor: string; icpauNo: string; supportingAuditors: string; supervisor: string;
-  confTreasurer: string; refNo: string; reportDate: string; preparedBy: string;
+  confTreasurer: string; refNo: string; reportDate: string; preparedBy: string; auditorDesignation?: string;
 }
 export interface ScopeRow { area: string; included: string; remarks: string }
 export interface AmountRow { category: string; amount: number | null }
@@ -88,7 +88,7 @@ export function blankAudit(settings?: Settings): Audit {
       churchName: '', address: '', district: '', regNo: '', ngoNo: '', treasurer: '', chairperson: '',
       periodFrom: '', periodTo: '', fieldVisit: '', leadAuditor: me, icpauNo: settings?.icpauNo ?? '',
       supportingAuditors: '', supervisor: settings?.supervisor ?? '', confTreasurer: settings?.confTreasurer ?? '',
-      refNo: ref, reportDate: '', preparedBy: me,
+      refNo: ref, reportDate: '', preparedBy: me, auditorDesignation: settings?.designation ? `Conference ${settings.designation}`.replace('Conference Conference', 'Conference') : 'Conference Internal Auditor',
     },
     scope: AUDIT_AREAS.map((area) => ({ area, included: 'Yes', remarks: '' })),
     opinion: '',
@@ -328,3 +328,11 @@ export function migrate(a: Audit): Audit {
 }
 
 export const AREA_CHOICES = ['', ...AUDIT_AREAS];
+
+/** "Deadline: within 30 days of this report" / "Deadline: next audit cycle". */
+export function deadlineText(due: string): string {
+  const d = clean(due);
+  if (!d) return '';
+  if (/cycle|next|month|immediate/i.test(d) && !/^\d/.test(d)) return d.charAt(0).toLowerCase() + d.slice(1);
+  return `within ${d}${/report/i.test(d) ? '' : ' of this report'}`;
+}

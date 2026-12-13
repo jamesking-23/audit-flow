@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('auditflow', {
   openRecoveryFolder: () => ipcRenderer.invoke('recovery:open-folder'),
   readSettings: () => ipcRenderer.invoke('settings:read'),
   writeSettings: (s: unknown) => ipcRenderer.invoke('settings:write', s),
-  exportPdf: (name: string) => ipcRenderer.invoke('export:pdf', name),
+  exportPdf: (name: string, info?: { author?: string; title?: string }) => ipcRenderer.invoke('export:pdf', name, info),
   exportBytes: (args: { bytes: ArrayBuffer; suggestedName: string; ext: string; label: string }) => ipcRenderer.invoke('export:bytes', args),
   print: () => ipcRenderer.invoke('print'),
   version: () => ipcRenderer.invoke('app:version'),

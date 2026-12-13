@@ -133,34 +133,55 @@ textarea.input { line-height: 1.45; }
 .preview-scroll { flex-grow: 1; overflow: auto; padding: 4px 18px 40px; }
 .page-wrap { width: 210mm; margin: 0 auto; }
 
-/* ---------- The report: strictly black on white ---------- */
-.report { background: #fff; color: #000; font-family: "Times New Roman", Tinos, serif; font-size: 11pt; line-height: 1.35; padding: 18mm 17mm; box-shadow: 0 3px 14px rgba(0,0,0,.18); }
+/* ---------- The report: laid out like the CUC sample, strictly black on white ---------- */
+.report { background: #fff; color: #000; font-family: "Segoe UI", Arial, "Helvetica Neue", sans-serif; font-size: 9.5pt; line-height: 1.45; padding: 20mm 17mm; box-shadow: 0 3px 14px rgba(0,0,0,.18); }
 .report * { color: #000 !important; border-color: #000 !important; }
-.report section { margin-bottom: 6mm; scroll-margin-top: 10px; }
+.report section { margin-bottom: 7mm; scroll-margin-top: 10px; }
 .report p { margin: 0 0 6px; }
-.r-center { text-align: center; } .r-bold { font-weight: 700; } .r-italic { font-style: italic; }
-.r-title { text-align: center; font-weight: 700; font-size: 15pt; margin: 8px 0 10px; }
-.r-h2 { font-size: 12pt; font-weight: 700; margin: 14px 0 8px; padding-bottom: 3px; border-bottom: 1.5px solid #000; }
-.r-h3 { font-size: 11pt; font-weight: 700; margin: 10px 0 5px; }
-.r-table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 10pt; page-break-inside: auto; }
-.r-table th, .r-table td { border: 1px solid #000; padding: 3px 6px; text-align: left; vertical-align: top; }
-.r-table th { font-weight: 700; }
-.r-table .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.r-mono { font-family: Consolas, "Courier New", monospace; font-size: .95em; }
+.r-bold { font-weight: 700; } .r-italic { font-style: italic; } .r-upper { text-transform: uppercase; } .r-normal { font-weight: 400; }
+.r-org { text-align: center; font-weight: 700; font-size: 9pt; letter-spacing: 1.2px; }
+.r-title { text-align: center; font-weight: 800; font-size: 17pt; margin: 6px 0 2px; }
+.r-church { text-align: center; font-weight: 700; font-size: 12pt; letter-spacing: .5px; }
+.r-period { text-align: center; font-size: 9pt; margin-top: 4px; }
+.r-rule { border-top: 1.5px solid #000; margin: 12px 0 14px; }
+.r-h2 { break-after: avoid; page-break-after: avoid; font-size: 11.5pt; font-weight: 800; margin: 16px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #000; letter-spacing: .2px; }
+.r-h3 { font-size: 10pt; font-weight: 700; margin: 10px 0 5px; }
+.r-table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 9pt; page-break-inside: auto; }
+.r-table th, .r-table td { border: .75pt solid #000; padding: 5px 8px; text-align: left; vertical-align: top; }
+.r-table thead th { font-weight: 700; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .2px; }
+.r-table tfoot td { font-weight: 700; }
+.r-table .n { text-align: right; font-family: Consolas, "Courier New", monospace; white-space: nowrap; }
+.r-table th.n { font-family: inherit; }
 .r-table .c { text-align: center; }
 .r-table tr { page-break-inside: avoid; }
-.r-meta th { width: 30%; }
-.r-group td { font-weight: 700; }
+.r-meta th { width: 28%; font-weight: 700; }
+.r-two td { width: 50%; }
+.r-lv { margin: 2px 0; }
+.r-group td { font-weight: 700; font-size: 8.5pt; letter-spacing: .3px; }
 .r-list { margin: 4px 0 8px; padding-left: 22px; }
-.r-list li { margin-bottom: 3px; }
-.r-note { font-size: 9.5pt; font-style: italic; }
+.r-list li { margin-bottom: 2px; }
+.r-note { font-size: 8pt; font-style: italic; }
 .r-blank { display: inline-block; border-bottom: 1px solid #000; height: 1em; vertical-align: bottom; }
-.r-box { display: inline-flex; width: 11px; height: 11px; border: 1px solid #000; align-items: center; justify-content: center; font-size: 9px; margin-right: 2px; vertical-align: -1px; }
-.r-ratings { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 6px; font-size: 10pt; }
-.r-finding { margin-bottom: 10px; page-break-inside: avoid; }
-.r-sub { margin-top: 4px; }
-.r-sign { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 10px; font-size: 10pt; }
-.r-sign > div { display: flex; flex-direction: column; gap: 6px; }
-.r-sigline { height: 18px; }
+.r-box { display: inline-flex; width: 10px; height: 10px; border: 1px solid #000; align-items: center; justify-content: center; font-size: 8px; margin-right: 3px; vertical-align: -1px; font-weight: 700; }
+.r-ratings { display: flex; flex-wrap: wrap; gap: 16px; margin: 4px 0 8px; }
+.r-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.r-keep { break-inside: avoid; page-break-inside: avoid; }
+.r-cols .r-h3 { margin-top: 2px; }
+.r-half { width: 50%; }
+/* Section 5 finding: one table, header row carries finding number, reference and rating */
+.r-finding { margin-bottom: 14px; }
+.r-finding thead { display: table-header-group; }
+.r-finding .r-fhead { border-width: 1.5pt; font-size: 8.5pt; text-transform: none; padding: 7px 8px; white-space: nowrap; letter-spacing: 0; }
+.r-rate { margin-left: 6px; white-space: nowrap; }
+.r-lab { width: 30%; font-weight: 700; }
+.r-inner { margin: 2px 0; }
+/* Section 7 signatures */
+.r-sign td { width: 50%; padding: 8px 10px; }
+.r-signhead { font-weight: 700; font-size: 8.5pt; margin-bottom: 6px; letter-spacing: .2px; }
+.r-sign .r-lv { margin: 6px 0; }
+.r-footer { border-top: 1px solid #000; margin-top: 8mm; padding-top: 10px; text-align: center; display: flex; flex-direction: column; gap: 4px; page-break-inside: avoid; }
+.r-bold-sm { font-weight: 700; font-size: 8.5pt; }
 /* Editing highlight only on screen — never printed */
 .preview .r-focus { outline: 2px dashed #6E8BB0; outline-offset: 4px; }
 
@@ -213,6 +234,7 @@ textarea.input { line-height: 1.45; }
   .app > *:not(.print-only) { display: none !important; }
   .print-only { display: block; }
   .print-only .report { box-shadow: none; padding: 0; }
+  .r-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 /* Section 5 links to 2.3 */
@@ -256,8 +278,8 @@ textarea.input { line-height: 1.45; }
 
 /* 2.3 in the report: numbered heading, then label / text rows without borders */
 .r-obs { margin: 6px 0 10px; page-break-inside: avoid; }
-.r-obs-title { font-weight: 700; font-size: 11pt; margin-bottom: 3px; }
-.r-obs-table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.r-obs-title { font-weight: 700; font-size: 10.5pt; margin-bottom: 3px; }
+.r-obs-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
 .r-obs-table th { width: 32mm; text-align: left; vertical-align: top; font-weight: 700; padding: 1px 8px 1px 0; white-space: nowrap; }
 .r-obs-table td { vertical-align: top; padding: 1px 0; }
 .r-obs-item { margin-bottom: 1px; }
