@@ -60,7 +60,7 @@ export const api: Bridge = desktop ?? {
   async exportPdf() { window.print(); return null; },
   async exportBytes({ bytes, suggestedName }) { download(bytes, suggestedName, 'application/octet-stream'); return { path: suggestedName }; },
   async print() { window.print(); return true; },
-  async version() { return '0.1.0 (preview)'; },
+  async version() { return '0.1.1 (preview)'; },
   async checkUpdates() { /* browser preview: no updates */ },
   async downloadUpdate() { /* no-op */ },
   async installUpdate() { /* no-op */ },

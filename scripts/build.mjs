@@ -32,4 +32,5 @@ await build({
 
 copyFileSync('src/renderer/index.html', 'dist/index.html');
 copyFileSync('src/renderer/styles.css', 'dist/styles.css');
+copyFileSync('build/icon.png', 'dist/icon.png');
 console.log('Build complete → dist/');

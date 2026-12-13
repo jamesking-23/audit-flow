@@ -17,7 +17,10 @@ button { font: inherit; color: inherit; }
 .row.end { justify-content: flex-end; margin-top: 12px; }
 
 .app { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-.titlebar { height: 38px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--navy); color: #fff; font-size: 13px; }
+.titlebar { height: 38px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--navy); color: #fff; font-size: 13px; -webkit-app-region: drag; user-select: none; }
+/* Leave room for the Windows minimise / maximise / close buttons drawn over the right end of the bar. */
+.titlebar { padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 14px); }
+.titlebar button, .titlebar a { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
 .logo { width: 22px; height: 22px; border-radius: 6px; background: #fff; color: var(--navy); font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .titlebar .file, .titlebar .who { opacity: .85; }

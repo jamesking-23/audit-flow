@@ -18,6 +18,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
     title: 'Audit Flow', backgroundColor: '#F3F4F6', show: false,
+    // The navy bar in the app is the window's title bar; Windows draws its buttons on top of it.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#1E3A5F', symbolColor: '#FFFFFF', height: 38 },
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   Menu.setApplicationMenu(null);
