@@ -252,3 +252,8 @@ textarea.input { line-height: 1.45; }
 .r-obs-table td { vertical-align: top; padding: 1px 0; }
 .r-obs-item { margin-bottom: 1px; }
 .mp-foot { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-top: 1px solid #EEF0F2; position: sticky; bottom: -4px; background: #fff; }
+
+/* Recovery */
+.recover-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #FFF6DB; border-bottom: 1px solid #E8D59A; font-size: 13px; flex-shrink: 0; }
+.recover-list { display: flex; flex-direction: column; gap: 6px; }
+.recover-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }

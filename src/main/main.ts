@@ -1,13 +1,39 @@
 // Electron main process: window, local files (.auditflow), settings, PDF/print, auto-update.
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu } from 'electron';
 import { autoUpdater } from 'electron-updater';
-import { promises as fs } from 'node:fs';
+import { promises as fs, writeFileSync, renameSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 let win: BrowserWindow | null = null;
 const userDir = () => app.getPath('userData');
 const settingsPath = () => path.join(userDir(), 'settings.json');
 const autosavePath = () => path.join(userDir(), 'autosave.auditflow');
+const recoveryDir = () => path.join(userDir(), 'recovery');
+const SNAPSHOT_EVERY_MS = 3 * 60 * 1000; // a recovery snapshot at most every 3 minutes while editing
+const KEEP_SNAPSHOTS = 30;
+let lastSnapshot = 0;
+let rendererDirty = false;
+let closingConfirmed = false;
+
+/** Write a file so that a sudden power cut never leaves it half-written: temp file, keep a backup, then rename. */
+function writeSafely(file: string, text: string) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, text, 'utf8');
+  if (existsSync(file)) { try { copyFileSync(file, `${file}.bak`); } catch { /* backup is best effort */ } }
+  renameSync(tmp, file);
+}
+
+async function snapshot(text: string) {
+  const now = Date.now();
+  if (now - lastSnapshot < SNAPSHOT_EVERY_MS) return;
+  lastSnapshot = now;
+  await fs.mkdir(recoveryDir(), { recursive: true });
+  const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
+  await fs.writeFile(path.join(recoveryDir(), `${stamp}.auditflow`), text, 'utf8');
+  const all = (await fs.readdir(recoveryDir())).filter((f) => f.endsWith('.auditflow')).sort();
+  for (const old of all.slice(0, Math.max(0, all.length - KEEP_SNAPSHOTS))) await fs.rm(path.join(recoveryDir(), old), { force: true });
+}
 const FILTERS = [{ name: 'Audit Flow report', extensions: ['auditflow'] }];
 
 async function readJSON<T>(file: string, fallback: T): Promise<T> {
@@ -28,6 +54,18 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', () => { win?.maximize(); win?.show(); });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  // Closing with unsaved changes: offer to save. The autosave is kept either way, so work can be recovered.
+  win.on('close', (e) => {
+    if (closingConfirmed || !rendererDirty) return;
+    e.preventDefault();
+    const choice = dialog.showMessageBoxSync(win!, {
+      type: 'question', buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
+      title: 'Audit Flow', message: 'Save changes to this audit before closing?',
+      detail: 'If you don’t save, your work is still kept by Audit Flow and offered next time you open it.',
+    });
+    if (choice === 0) win!.webContents.send('app:save-and-close');
+    else if (choice === 1) { closingConfirmed = true; win!.close(); }
+  });
 }
 
 // A file passed on the command line (double-clicked .auditflow file).
@@ -64,12 +102,42 @@ ipcMain.handle('file:initial', async () => {
   try { return { path: f, data: JSON.parse(await fs.readFile(f, 'utf8')) }; } catch { return null; }
 });
 
-ipcMain.handle('autosave:write', async (_e, data: unknown) => {
-  await fs.mkdir(userDir(), { recursive: true });
-  await fs.writeFile(autosavePath(), JSON.stringify(data), 'utf8');
+// Autosave: every change is written safely to the app's folder, with periodic recovery snapshots.
+ipcMain.handle('autosave:write', async (_e, data: { dirty?: boolean }) => {
+  const text = JSON.stringify({ ...data, savedAt: new Date().toISOString() });
+  writeSafely(autosavePath(), text);
+  rendererDirty = !!data?.dirty;
+  if (data?.dirty) await snapshot(text);
   return true;
 });
-ipcMain.handle('autosave:read', async () => readJSON(autosavePath(), null));
+// Synchronous version used at the very last moment before the window closes.
+ipcMain.on('autosave:write-sync', (e, data: { dirty?: boolean }) => {
+  try { writeSafely(autosavePath(), JSON.stringify({ ...data, savedAt: new Date().toISOString() })); rendererDirty = !!data?.dirty; e.returnValue = true; }
+  catch { e.returnValue = false; }
+});
+ipcMain.handle('autosave:read', async () => {
+  const main = await readJSON(autosavePath(), null);
+  return main ?? readJSON(`${autosavePath()}.bak`, null); // fall back to the backup if the last write was cut off
+});
+ipcMain.handle('state:dirty', (_e, dirty: boolean) => { rendererDirty = dirty; });
+ipcMain.handle('app:close-now', () => { closingConfirmed = true; win?.close(); });
+
+// Recovery history: snapshots taken while editing.
+ipcMain.handle('recovery:list', async () => {
+  try {
+    const files = (await fs.readdir(recoveryDir())).filter((f) => f.endsWith('.auditflow')).sort().reverse();
+    const out = [];
+    for (const f of files) {
+      const d = await readJSON<{ audit?: { meta?: { churchName?: string; refNo?: string }; findings?: unknown[] }; savedAt?: string } | null>(path.join(recoveryDir(), f), null);
+      if (d?.audit) out.push({ id: f, savedAt: d.savedAt ?? '', church: d.audit.meta?.churchName ?? '', refNo: d.audit.meta?.refNo ?? '', findings: d.audit.findings?.length ?? 0 });
+    }
+    return out;
+  } catch { return []; }
+});
+ipcMain.handle('recovery:read', async (_e, id: string) => {
+  if (!/^[\w-]+\.auditflow$/.test(id)) return null;
+  return readJSON(path.join(recoveryDir(), id), null);
+});
 
 // ---------- Settings ----------
 ipcMain.handle('settings:read', async () => readJSON(settingsPath(), null));
@@ -103,6 +171,7 @@ ipcMain.handle('print', async () => new Promise((resolve) => {
 }));
 
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('recovery:open-folder', async () => { await fs.mkdir(recoveryDir(), { recursive: true }); shell.openPath(recoveryDir()); });
 
 // ---------- Updates ----------
 // Releases are published to GitHub. When online and automatic updates are on, new versions download

@@ -1,6 +1,6 @@
 // Audit Flow application shell: title bar, ribbon, File panel, section outline, editor and live A4 preview.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isDesktop, type UpdateStatus } from './api';
+import { api, isDesktop, type UpdateStatus, type RecoveryItem } from './api';
 import { blankAudit, newFinding, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, type Audit, type Settings } from './model';
 import { sampleAudit } from './data/sample';
 import { OBSERVATIONS, RATINGS, type Rating } from './data/library';
@@ -21,7 +21,7 @@ const SECTIONS = [
   { id: 's8', label: '8 Distribution log', kids: [] },
 ];
 const TABS = ['File', 'Home', 'Findings', 'Tables', 'Review', 'Export'] as const;
-type FilePage = 'info' | 'new' | 'open' | 'save' | 'print' | 'export' | 'details' | 'updates' | 'about';
+type FilePage = 'info' | 'new' | 'open' | 'save' | 'recover' | 'print' | 'export' | 'details' | 'updates' | 'about';
 
 export function App() {
   const [audit, setAudit] = useState<Audit>(() => blankAudit());
@@ -42,6 +42,9 @@ export function App() {
   const [version, setVersion] = useState('');
   const [upd, setUpd] = useState<UpdateStatus>({ state: 'idle' });
   const [ready, setReady] = useState(false);
+  const [recovered, setRecovered] = useState<string | null>(null);
+  const latest = useRef({ audit, filePath, dirty });
+  latest.current = { audit, filePath, dirty };
 
   const update = useCallback((fn: (a: Audit) => Audit) => { setAudit(fn); setDirty(true); }, []);
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
@@ -53,9 +56,13 @@ export function App() {
       setSettings(s);
       setVersion(await api.version());
       const initial = await api.initialFile();
-      const saved = initial ? null : ((await api.readAutosave()) as unknown as { audit?: Audit; filePath?: string } | null);
+      const saved = initial ? null : ((await api.readAutosave()) as unknown as { audit?: Audit; filePath?: string; dirty?: boolean; savedAt?: string } | null);
       if (initial) { setAudit(initial.data); setFilePath(initial.path); }
-      else if (saved?.audit) { setAudit(saved.audit); setFilePath(saved.filePath ?? null); }
+      else if (saved?.audit) {
+        setAudit(saved.audit); setFilePath(saved.filePath ?? null);
+        // Work that was never saved to a file is restored and flagged, so nothing is lost after a crash or power cut.
+        if (saved.dirty) { setDirty(true); setRecovered(saved.savedAt ?? ''); }
+      }
       else { setAudit(blankAudit(s)); setBackstage('new'); }
       setReady(true);
     })();
@@ -65,9 +72,18 @@ export function App() {
   // Autosave every change to the app's own folder, so nothing is lost if the PC switches off.
   useEffect(() => {
     if (!ready) return;
-    const t = window.setTimeout(() => api.writeAutosave({ audit, filePath }), 800);
+    const t = window.setTimeout(() => api.writeAutosave({ audit, filePath, dirty }), 400);
     return () => window.clearTimeout(t);
-  }, [audit, filePath, ready]);
+  }, [audit, filePath, dirty, ready]);
+
+  // Tell the desktop app whether there are unsaved changes (it asks before closing), and save one last time on exit.
+  useEffect(() => { if (ready) api.setDirty(dirty); }, [dirty, ready]);
+  useEffect(() => {
+    const flush = () => { if (ready) api.writeAutosaveSync(latest.current); };
+    window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('beforeunload', flush); window.removeEventListener('pagehide', flush); };
+  }, [ready]);
 
   // Check for updates whenever the PC comes back online (if automatic updates are on).
   useEffect(() => {
@@ -85,17 +101,44 @@ export function App() {
   const suggested = (ext: string) => `${clean(audit.meta.churchName) || 'Audit'} ${clean(audit.meta.refNo)}`.trim().replace(/[^\w .-]/g, '') + ext;
   const save = async (as = false) => {
     const r = await api.saveFile({ data: audit, path: as ? undefined : filePath ?? undefined, suggestedName: suggested('.auditflow') });
-    if (r) { setFilePath(r.path); setDirty(false); say('Saved'); setBackstage(null); }
+    if (r) {
+      setFilePath(r.path); setDirty(false); setRecovered(null); say('Saved'); setBackstage(null);
+      await api.writeAutosave({ audit, filePath: r.path, dirty: false });
+      await api.setDirty(false);
+    }
+    return !!r;
+  };
+  // "Save" chosen in the close prompt: save, then close.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => api.onSaveAndClose(async () => { if (await saveRef.current(false)) api.closeNow(); }), []);
+  const restoreSnapshot = async (id: string) => {
+    const r = await api.readRecovery(id);
+    if (!r?.audit) return;
+    if (dirty && !window.confirm('Replace the current work with this earlier version? (The current work is kept in the recovery history.)')) return;
+    await api.writeAutosaveSync({ audit, filePath, dirty: true });
+    setAudit(r.audit); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
+    say('Earlier version restored');
+  };
+  const openLastSaved = async () => {
+    if (!filePath) return;
+    if (!window.confirm('Open the last saved file and set the recovered changes aside? They stay in File › Recover.')) return;
+    const r = await api.openFile(filePath);
+    if (r) { setAudit(r.data); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
   };
   const open = async () => {
+    if (dirty && !window.confirm('This audit has unsaved changes. Open another audit anyway? (Your changes stay in File › Recover.)')) return;
     const r = await api.openFile();
     if (r) { setAudit(r.data); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
   };
   const newBlank = () => {
+    if (dirty && !window.confirm('This audit has unsaved changes. Start a new audit anyway? (Your changes stay in File › Recover.)')) return;
     setAudit(blankAudit(settings)); setFilePath(null); setDirty(false); setCurrent(null); setSec('s1'); setOpenSec('s1'); setBackstage(null);
     if (settings.refPrefix) { const s = { ...settings, nextRefNo: settings.nextRefNo + 1 }; setSettings(s); api.writeSettings(s); }
   };
-  const newSample = () => { setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
+  const newSample = () => {
+    if (dirty && !window.confirm('This audit has unsaved changes. Load the sample anyway? (Your changes stay in File › Recover.)')) return;
+    setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
   const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf')); if (r) say('PDF saved'); };
   const word = async () => {
@@ -256,6 +299,18 @@ export function App() {
         </div>
       </div>
 
+      {recovered !== null && (
+        <div className="recover-bar" role="status">
+          <Icon name="update" size={18} color="#1E3A5F" />
+          <span><b>Unsaved work recovered.</b> Audit Flow closed before this audit was saved{recovered ? ` (last change ${new Date(recovered).toLocaleString()})` : ''}. Nothing was lost.</span>
+          <div className="grow" />
+          <button className="btn sm primary" onClick={() => save(false)}>Save now</button>
+          {filePath && <button className="btn sm" onClick={openLastSaved}>Open last saved file</button>}
+          <button className="btn sm" onClick={() => setBackstage('recover')}>Earlier versions</button>
+          <button className="icon-btn" aria-label="Dismiss" onClick={() => setRecovered(null)}><Icon name="close" size={16} /></button>
+        </div>
+      )}
+
       <div className="workspace">
         <aside className="outline">
           <div className="outline-title">{clean(audit.meta.churchName) || 'New audit'}{audit.meta.periodTo ? ` · ${audit.meta.periodTo.slice(-4)}` : ''}</div>
@@ -322,7 +377,7 @@ export function App() {
       {backstage && (
         <Backstage page={backstage} setPage={setBackstage} audit={audit} filePath={filePath} settings={settings} version={version} upd={upd}
           onNewBlank={newBlank} onNewSample={newSample} onOpen={open} onSave={() => save(false)} onSaveAs={() => save(true)}
-          onPrint={print} onPdf={pdf} onWord={word} onSaveSettings={saveSettings} />
+          onPrint={print} onPdf={pdf} onWord={word} onSaveSettings={saveSettings} onRestore={restoreSnapshot} />
       )}
 
       {library && (
@@ -369,15 +424,15 @@ export function App() {
 function Backstage(props: {
   page: FilePage; setPage: (p: FilePage | null) => void; audit: Audit; filePath: string | null; settings: Settings; version: string; upd: UpdateStatus;
   onNewBlank: () => void; onNewSample: () => void; onOpen: () => void; onSave: () => void; onSaveAs: () => void;
-  onPrint: () => void; onPdf: () => void; onWord: () => void; onSaveSettings: (s: Settings) => void;
+  onPrint: () => void; onPdf: () => void; onWord: () => void; onSaveSettings: (s: Settings) => void; onRestore: (id: string) => void;
 }) {
   const { page, setPage, audit, settings, version, upd } = props;
   const nav: [FilePage, string, string, boolean?][] = [
-    ['info', 'Info', 'info'], ['new', 'New', 'new'], ['open', 'Open', 'open'], ['save', 'Save', 'save'],
+    ['info', 'Info', 'info'], ['new', 'New', 'new'], ['open', 'Open', 'open'], ['save', 'Save', 'save'], ['recover', 'Recover', 'update'],
     ['print', 'Print', 'print'], ['export', 'Export', 'export'],
     ['details', 'My details', 'user', true], ['updates', 'Check for updates', 'update'], ['about', 'About', 'info'],
   ];
-  const titles: Record<FilePage, string> = { info: 'Info', new: 'New', open: 'Open', save: 'Save', print: 'Print', export: 'Export', details: 'My details', updates: 'Updates', about: 'About Audit Flow' };
+  const titles: Record<FilePage, string> = { recover: 'Recover unsaved work', info: 'Info', new: 'New', open: 'Open', save: 'Save', print: 'Print', export: 'Export', details: 'My details', updates: 'Updates', about: 'About Audit Flow' };
   return (
     <div className="backstage">
       <nav className="bs-nav">
@@ -413,6 +468,7 @@ function Backstage(props: {
             <Card icon="copy" title="Save as" text="Save a copy under a new name or on a USB drive." onClick={props.onSaveAs} />
           </div>
         )}
+        {page === 'recover' && <RecoverPage onRestore={props.onRestore} />}
         {page === 'print' && <div className="bs-cards"><Card icon="print" title="Print full report" text="All sections on A4, black on white." onClick={props.onPrint} primary /></div>}
         {page === 'export' && (
           <div className="bs-cards">
@@ -495,6 +551,30 @@ function Updates({ settings, version, upd, onSaveSettings }: { settings: Setting
           <button className="btn primary" disabled={upd.state !== 'ready'} onClick={() => api.installUpdate()}>Restart to finish</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function RecoverPage({ onRestore }: { onRestore: (id: string) => void }) {
+  const [items, setItems] = useState<RecoveryItem[] | null>(null);
+  useEffect(() => { api.listRecovery().then(setItems); }, []);
+  return (
+    <div className="bs-form" style={{ maxWidth: 760 }}>
+      <p className="muted">Audit Flow saves your work after every change and keeps a snapshot every few minutes while you edit, even if the audit was never saved to a file. If the PC switched off or the app closed, pick a version to restore it.</p>
+      {items === null ? <p className="muted">Loading…</p> : items.length === 0 ? <p>No earlier versions yet.</p> : (
+        <div className="recover-list">
+          {items.map((it) => (
+            <div key={it.id} className="recover-item">
+              <div className="grow">
+                <b>{it.savedAt ? new Date(it.savedAt).toLocaleString() : it.id}</b>
+                <span className="muted small block">{it.church || 'Untitled audit'}{it.refNo ? ` · ${it.refNo}` : ''} · {it.findings} finding{it.findings === 1 ? '' : 's'}</span>
+              </div>
+              <button className="btn sm primary" onClick={() => onRestore(it.id)}>Restore</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {isDesktop && <div><button className="btn" onClick={() => api.openRecoveryFolder()}>Open recovery folder</button></div>}
     </div>
   );
 }

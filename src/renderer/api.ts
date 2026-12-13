@@ -7,12 +7,21 @@ export type UpdateStatus =
   | { state: 'downloading'; percent: number }
   | { state: 'error'; message: string };
 
+export interface RecoveryItem { id: string; savedAt: string; church: string; refNo: string; findings: number }
+
 interface Bridge {
   openFile(path?: string): Promise<{ path: string; data: Audit } | null>;
   saveFile(a: { data: unknown; path?: string; suggestedName?: string }): Promise<{ path: string } | null>;
   initialFile(): Promise<{ path: string; data: Audit } | null>;
   writeAutosave(d: unknown): Promise<boolean>;
   readAutosave(): Promise<Audit | null>;
+  writeAutosaveSync(d: unknown): boolean;
+  setDirty(dirty: boolean): Promise<void>;
+  closeNow(): Promise<void>;
+  onSaveAndClose(cb: () => void): () => void;
+  listRecovery(): Promise<RecoveryItem[]>;
+  readRecovery(id: string): Promise<{ audit: Audit; filePath?: string; savedAt?: string } | null>;
+  openRecoveryFolder(): Promise<void>;
   readSettings(): Promise<Settings | null>;
   writeSettings(s: Settings): Promise<boolean>;
   exportPdf(name: string): Promise<{ path: string } | null>;
@@ -53,14 +62,38 @@ export const api: Bridge = desktop ?? {
     return { path: name };
   },
   async initialFile() { return null; },
-  async writeAutosave(d) { try { localStorage.setItem('af.autosave', JSON.stringify(d)); } catch { /* storage full or blocked */ } return true; },
+  async writeAutosave(d) {
+    try {
+      const rec = { ...(d as { dirty?: boolean; audit: Audit }), savedAt: new Date().toISOString() };
+      localStorage.setItem('af.autosave', JSON.stringify(rec));
+      if (rec.dirty) {
+        const list = JSON.parse(localStorage.getItem('af.recovery') || '[]') as { id: string; savedAt: string }[];
+        if (!list[0] || Date.now() - Date.parse(list[0].savedAt) > 180000) {
+          localStorage.setItem('af.recovery', JSON.stringify([{ id: rec.savedAt, ...rec }, ...list].slice(0, 10)));
+        }
+      }
+    } catch { /* storage full or blocked */ }
+    return true;
+  },
   async readAutosave() { try { const t = localStorage.getItem('af.autosave'); return t ? JSON.parse(t) : null; } catch { return null; } },
+  writeAutosaveSync(d) { try { localStorage.setItem('af.autosave', JSON.stringify({ ...(d as object), savedAt: new Date().toISOString() })); return true; } catch { return false; } },
+  async setDirty() { /* browser preview */ },
+  async closeNow() { /* browser preview */ },
+  onSaveAndClose() { return () => undefined; },
+  async listRecovery() {
+    try { return (JSON.parse(localStorage.getItem('af.recovery') || '[]') as { id: string; savedAt: string; audit: Audit }[])
+      .map((r) => ({ id: r.id, savedAt: r.savedAt, church: r.audit.meta.churchName, refNo: r.audit.meta.refNo, findings: r.audit.findings.length })); } catch { return []; }
+  },
+  async readRecovery(id) {
+    try { return (JSON.parse(localStorage.getItem('af.recovery') || '[]') as { id: string; audit: Audit; savedAt: string }[]).find((r) => r.id === id) ?? null; } catch { return null; }
+  },
+  async openRecoveryFolder() { /* browser preview */ },
   async readSettings() { try { const t = localStorage.getItem('af.settings'); return t ? JSON.parse(t) : null; } catch { return null; } },
   async writeSettings(s) { try { localStorage.setItem('af.settings', JSON.stringify(s)); } catch { /* ignore */ } return true; },
   async exportPdf() { window.print(); return null; },
   async exportBytes({ bytes, suggestedName }) { download(bytes, suggestedName, 'application/octet-stream'); return { path: suggestedName }; },
   async print() { window.print(); return true; },
-  async version() { return '0.1.1 (preview)'; },
+  async version() { return '0.1.2 (preview)'; },
   async checkUpdates() { /* browser preview: no updates */ },
   async downloadUpdate() { /* no-op */ },
   async installUpdate() { /* no-op */ },

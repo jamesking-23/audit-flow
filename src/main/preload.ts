@@ -7,6 +7,17 @@ contextBridge.exposeInMainWorld('auditflow', {
   initialFile: () => ipcRenderer.invoke('file:initial'),
   writeAutosave: (data: unknown) => ipcRenderer.invoke('autosave:write', data),
   readAutosave: () => ipcRenderer.invoke('autosave:read'),
+  writeAutosaveSync: (data: unknown) => ipcRenderer.sendSync('autosave:write-sync', data),
+  setDirty: (dirty: boolean) => ipcRenderer.invoke('state:dirty', dirty),
+  closeNow: () => ipcRenderer.invoke('app:close-now'),
+  onSaveAndClose: (cb: () => void) => {
+    const h = () => cb();
+    ipcRenderer.on('app:save-and-close', h);
+    return () => ipcRenderer.removeListener('app:save-and-close', h);
+  },
+  listRecovery: () => ipcRenderer.invoke('recovery:list'),
+  readRecovery: (id: string) => ipcRenderer.invoke('recovery:read', id),
+  openRecoveryFolder: () => ipcRenderer.invoke('recovery:open-folder'),
   readSettings: () => ipcRenderer.invoke('settings:read'),
   writeSettings: (s: unknown) => ipcRenderer.invoke('settings:write', s),
   exportPdf: (name: string) => ipcRenderer.invoke('export:pdf', name),
