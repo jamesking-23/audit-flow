@@ -35,6 +35,9 @@ interface Bridge {
 }
 
 const desktop = (window as unknown as { auditflow?: Bridge }).auditflow;
+// Browser preview: no real updates, but report a state so the Updates page does not wait forever.
+const previewListeners = new Set<(s: UpdateStatus) => void>();
+(window as unknown as { __afUpdate?: (s: UpdateStatus) => void }).__afUpdate = (st) => previewListeners.forEach((l) => l(st));
 export const isDesktop = !!desktop;
 
 function download(bytes: BlobPart, name: string, type: string) {
@@ -94,8 +97,11 @@ export const api: Bridge = desktop ?? {
   async exportBytes({ bytes, suggestedName }) { download(bytes, suggestedName, 'application/octet-stream'); return { path: suggestedName }; },
   async print() { window.print(); return true; },
   async version() { return '0.1.3 (preview)'; },
-  async checkUpdates() { /* browser preview: no updates */ },
+  async checkUpdates() {
+    previewListeners.forEach((l) => l({ state: 'checking' }));
+    setTimeout(() => previewListeners.forEach((l) => l({ state: 'dev' })), 900);
+  },
   async downloadUpdate() { /* no-op */ },
   async installUpdate() { /* no-op */ },
-  onUpdate() { return () => undefined; },
+  onUpdate(cb) { previewListeners.add(cb); return () => { previewListeners.delete(cb); }; },
 };

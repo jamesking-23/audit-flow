@@ -439,7 +439,7 @@ function Backstage(props: {
     ['print', 'Print', 'print'], ['export', 'Export', 'export'],
     ['details', 'My details', 'user', true], ['updates', 'Check for updates', 'update'], ['about', 'About', 'info'],
   ];
-  const titles: Record<FilePage, string> = { recover: 'Recover unsaved work', info: 'Info', new: 'New', open: 'Open', save: 'Save', print: 'Print', export: 'Export', details: 'My details', updates: 'Updates', about: 'About Audit Flow' };
+  const titles: Record<FilePage, string> = { recover: 'Recover unsaved work', info: 'Info', new: 'New', open: 'Open', save: 'Save', print: 'Print', export: 'Export', details: 'My details', updates: 'Check for updates', about: 'About Audit Flow' };
   return (
     <div className="backstage">
       <nav className="bs-nav">
@@ -529,35 +529,52 @@ function DetailsForm({ settings, onSave }: { settings: Settings; onSave: (s: Set
 }
 
 function Updates({ settings, version, upd, onSaveSettings }: { settings: Settings; version: string; upd: UpdateStatus; onSaveSettings: (s: Settings) => void }) {
-  const msg: Record<string, [string, string, number]> = {
-    idle: ['Check for updates', 'Audit Flow looks for a new version and installs it for you.', 0],
-    checking: ['Checking for updates…', 'Connecting to the update server.', 15],
-    none: ['You have the latest version', 'Audit Flow is up to date.', 100],
-    dev: ['Updates are off in this build', 'Updates work in the installed Windows app.', 0],
-    available: ['A new version is available', 'Downloading in the background. You can keep working.', 30],
-    downloading: ['Downloading update…', 'You can keep working.', 50],
-    ready: ['Update ready', 'Restart Audit Flow to finish. Your work is autosaved first.', 100],
-    error: ['Could not check for updates', 'This PC may be offline. Audit Flow will try again when you are back online.', 0],
+  // Check as soon as the page opens (it fails quietly when the PC is offline).
+  useEffect(() => { if (upd.state === 'idle' || upd.state === 'none' || upd.state === 'error') api.checkUpdates(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const ver = version.replace(/\s*\(.*\)$/, '');
+  type Look = { tone: 'ok' | 'busy' | 'new' | 'warn'; icon: string; title: string; text: string };
+  const looks: Record<string, Look> = {
+    idle: { tone: 'busy', icon: 'update', title: 'Checking for updates…', text: 'Connecting to the update server.' },
+    checking: { tone: 'busy', icon: 'update', title: 'Checking for updates…', text: 'Connecting to the update server.' },
+    none: { tone: 'ok', icon: 'check', title: 'You’re up to date', text: `Audit Flow ${ver} is the latest version.` },
+    dev: { tone: 'warn', icon: 'info', title: 'Updates work in the installed app', text: 'This preview cannot update itself.' },
+    available: { tone: 'new', icon: 'export', title: `Audit Flow ${'version' in upd ? upd.version : ''} is available`, text: settings.autoUpdate ? 'Downloading in the background. You can keep working.' : 'Download it now, or turn on automatic updates below.' },
+    downloading: { tone: 'new', icon: 'export', title: 'Downloading update…', text: 'You can keep working while it downloads.' },
+    ready: { tone: 'new', icon: 'check', title: `Audit Flow ${'version' in upd ? upd.version : ''} is ready to install`, text: 'Restart to finish. Your work is saved first.' },
+    error: { tone: 'warn', icon: 'info', title: 'Couldn’t check for updates', text: 'This PC may be offline. Audit Flow will try again when it’s back online.' },
   };
-  const [title, text, base] = msg[upd.state];
-  const pct = upd.state === 'downloading' ? upd.percent : base;
+  const l = looks[upd.state];
+  const busy = upd.state === 'checking' || upd.state === 'idle';
   return (
-    <div className="bs-form" style={{ maxWidth: 560 }}>
-      <div className="update-card">
-        <div className="muted">Installed: Audit Flow {version}</div>
-        <div className="update-title">{title}{'version' in upd ? ` — ${upd.version}` : ''}</div>
-        <div className="muted">{text}</div>
-        <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-        <label className="toggle-row">
-          <span>Install updates automatically when online</span>
-          <input type="checkbox" role="switch" checked={settings.autoUpdate} onChange={(e) => onSaveSettings({ ...settings, autoUpdate: e.target.checked })} />
-        </label>
+    <div className="upd-card">
+      <div className="upd-head">
+        <span className="upd-tile"><Icon name="update" size={20} color="#1E3A5F" /></span>
+        <b className="grow">Software update</b>
+        <span className="muted">Version {ver}</span>
+      </div>
+      <div className="upd-body">
+        <div className="upd-status">
+          <span className={`upd-badge ${l.tone} ${busy ? 'spin' : ''}`}><Icon name={l.icon} size={22} stroke={2} /></span>
+          <div>
+            <div className="upd-title">{l.title}</div>
+            <div className="muted">{l.text}</div>
+          </div>
+        </div>
+        {upd.state === 'downloading' && <div className="bar"><div style={{ width: `${upd.percent}%` }} /></div>}
         <div className="row">
-          <button className="btn" onClick={() => api.checkUpdates()}>Check now</button>
-          {upd.state === 'available' && !settings.autoUpdate && <button className="btn" onClick={() => api.downloadUpdate()}>Download</button>}
-          <button className="btn primary" disabled={upd.state !== 'ready'} onClick={() => api.installUpdate()}>Restart to finish</button>
+          {upd.state === 'ready' ? (
+            <button className="btn primary pill" onClick={() => api.installUpdate()}><Icon name="update" size={18} color="#fff" />Restart to finish</button>
+          ) : upd.state === 'available' && !settings.autoUpdate ? (
+            <button className="btn primary pill" onClick={() => api.downloadUpdate()}><Icon name="export" size={18} color="#fff" />Download update</button>
+          ) : (
+            <button className="btn pill" disabled={busy || upd.state === 'downloading'} onClick={() => api.checkUpdates()}><Icon name="update" size={18} color="#1E3A5F" />Check for updates</button>
+          )}
         </div>
       </div>
+      <label className="upd-foot">
+        <span className="grow"><b>Install updates automatically</b><span className="muted small block">When this PC is online, new versions download in the background and install when you close Audit Flow.</span></span>
+        <input type="checkbox" role="switch" checked={settings.autoUpdate} onChange={(e) => onSaveSettings({ ...settings, autoUpdate: e.target.checked })} />
+      </label>
     </div>
   );
 }
