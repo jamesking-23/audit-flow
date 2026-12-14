@@ -1,7 +1,7 @@
 {
   "name": "audit-flow",
   "productName": "Audit Flow",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Offline internal audit report automation for the Central Uganda Conference of the Seventh-day Adventist Church",
   "author": "Central Uganda Conference — Internal Audit",
   "license": "UNLICENSED",
