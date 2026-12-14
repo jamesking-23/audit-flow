@@ -229,6 +229,7 @@ textarea.input { line-height: 1.45; }
 .print-only { display: none; }
 
 /* Printed pages: every page gets top, bottom and side margins (not just the first). */
+/* Page sizes, running header and footer are injected from Report.printPageCss (landscape for findings). */
 @page { size: A4; margin: 20mm 17mm 20mm 17mm; background: #fff; }
 @media print {
   html, body, #root { height: auto; background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -238,6 +239,11 @@ textarea.input { line-height: 1.45; }
   .print-only { display: block; }
   .print-only .report { box-shadow: none; padding: 0; }
   .r-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .r-titleblock { display: none; }
+  .r-land { page: findings; border-top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }
+  .r-land::before { display: none !important; }
+  .r-back { break-before: page; }
+  .r-back ~ .r-back { break-before: auto; }
 }
 
 /* Section 5 links to 2.3 */
@@ -311,3 +317,45 @@ textarea.input { line-height: 1.45; }
 .btn.pill.primary { color: #fff; border-color: var(--navy); }
 .upd-foot { display: flex; align-items: center; gap: 14px; padding: 16px 22px; border-top: 1px solid var(--border); background: var(--panel); cursor: pointer; }
 .upd-foot input { width: 40px; height: 20px; accent-color: var(--navy); }
+
+/* CUC internal audit layout */
+.r-titleblock { text-align: center; font-weight: 800; text-decoration: underline; line-height: 1.5; margin-bottom: 14px; font-size: 11pt; }
+.r-address { margin-bottom: 12px; }
+.r-address .r-para { margin: 0; }
+.r-para { margin: 0 0 5px; }
+.r-small { font-size: 8.5pt; }
+.r-land { margin-top: 18px; padding-top: 14px; border-top: 1px dashed #9AA3AD; position: relative; }
+.r-land.r-land-first { border-top: 0; margin-top: 0; padding-top: 0; }
+.r-land.r-land-first::before { display: none; }
+.r-land::before { content: 'Landscape pages'; position: absolute; top: -9px; right: 0; background: #fff; color: #6B7580; font: 600 10px "Segoe UI", Arial, sans-serif; padding: 0 6px; }
+.r-land-title { text-align: center; font-weight: 800; font-size: 11pt; margin-bottom: 8px; text-decoration: underline; }
+.r-matrix { table-layout: fixed; width: 100%; }
+.r-matrix > thead { display: table-header-group; }
+.r-matrix > thead th { text-transform: none; font-size: 9.5pt; text-align: center; }
+.r-matrix > tbody > tr > td { vertical-align: top; font-size: 9pt; padding: 6px 7px; }
+.r-matrix > tbody > tr { break-inside: auto; }
+.r-cat { font-weight: 800; text-decoration: underline; margin: 2px 0 6px; font-size: 9.5pt; }
+.r-fitem { display: flex; gap: 6px; }
+.r-fitem > div { min-width: 0; flex: 1; }
+.r-letter { font-weight: 700; flex-shrink: 0; }
+.r-cause .r-para { display: inline; }
+.r-inner { margin: 6px 0; font-size: 8.5pt; }
+.r-inner th { font-size: 8pt; }
+.r-inner tfoot td { font-weight: 700; }
+.r-inner tfoot, .r-inner thead { display: table-row-group; }
+.r-narrow { width: auto; min-width: 70%; }
+.r-closing { margin-top: 14px; }
+.r-signoff { margin-top: 14px; break-inside: avoid; }
+.r-sigspace { height: 34px; }
+.r-cc { margin-top: 10px; }
+
+/* Editors: include ticks and report contents */
+.include-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; background: var(--navy-soft); border: 1px solid #B8C8DC; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+.include-label { font-weight: 700; color: var(--navy); }
+.include-item { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.contents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 22px; }
+.contents-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 13.5px; }
+.osec-off { color: var(--muted); text-decoration: line-through; }
+.r-matrix td { overflow-wrap: anywhere; }
+.r-matrix .r-table { width: 100%; table-layout: fixed; }
+.r-matrix .r-table td, .r-matrix .r-table th { padding: 2px 3px; }

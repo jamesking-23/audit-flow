@@ -4,6 +4,7 @@ import { fmtUGX, sum, ratingCounts, setCustom, gridMainTotal, type Grid } from '
 import { AUDIT_AREAS, CONTROL_GROUPS, COMPLIANCE_GROUPS, OPINIONS, RATINGS, STANDARDS, MONTHS } from '../data/library';
 import { EditableTable, Field, Text, Area, Section, Select } from './ui';
 import { KeyObservationsEditor } from './KeyObservations';
+import { Include } from './ReportParts';
 
 type Upd = (fn: (a: Audit) => Audit) => void;
 
@@ -27,7 +28,8 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
   const F = (label: string, k: keyof Meta, ph?: string) => <Field label={label}><Text value={m[k]} onChange={set(k)} placeholder={ph} /></Field>;
   return (
     <>
-      <Section kicker="Header and Section 1" title="Audit engagement details">
+      <Section kicker="Report details" title="Church, period and audit team">
+        <Include audit={audit} update={update} keys={['engagement', 'standards', 'scope']} />
         <div className="sub-head">Audit entity</div>
         <div className="grid2">
           {F('Church name', 'churchName', 'e.g. Kaleerwe SDA Church')}
@@ -54,10 +56,10 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
           {F('Report date', 'reportDate', 'DD/MM/YYYY')}
         </div>
       </Section>
-      <Section kicker="1.1" title="Audit standards and basis">
+      <Section kicker="Report details" title="Audit standards and basis">
         <ul className="plain-list">{STANDARDS.map((s) => <li key={s}>{s}</li>)}</ul>
       </Section>
-      <Section kicker="1.2" title="Scope of the audit">
+      <Section kicker="Report details" title="Scope of the audit">
         <EditableTable<ScopeRow>
           cols={[
             { key: 'area', label: 'Audit area / financial cycle', width: '42%' },
@@ -73,11 +75,19 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
   );
 }
 
-export function Section2({ audit, update, openFinding }: { audit: Audit; update: Upd; openFinding: (id: string) => void }) {
+export function Section2({ audit, update, openFinding, part }: { audit: Audit; update: Upd; openFinding: (id: string) => void; part: 'summary' | 'findings' }) {
   const counts = ratingCounts(audit);
+  if (part === 'findings') return (
+    <Section kicker="Findings" title="Audit findings">
+      <Include audit={audit} update={update} keys={['findings', 'ratingInFindings', 'lossSummary']} />
+      <p className="muted">Choose each issue and its condition, cause, risk and action from the dropdowns. Each finding prints under its heading (Church Board Minutes, Financial Reports, Internal Controls…) in the landscape findings table. Open a finding to adjust its wording, heading, amount or evidence.</p>
+      <KeyObservationsEditor audit={audit} update={update} openFinding={openFinding} />
+    </Section>
+  );
   return (
     <>
-      <Section kicker="2.1" title="Overall audit opinion">
+      <Include audit={audit} update={update} keys={['opinion', 'ratings', 'keyObs']} />
+      <Section kicker="Summary" title="Overall audit opinion">
         <div className="choice-grid">
           {OPINIONS.map((o) => (
             <button key={o.id} className={`choice ${audit.opinion === o.id ? 'on' : ''}`} onClick={() => update((a) => ({ ...a, opinion: o.id }))}>
@@ -85,17 +95,14 @@ export function Section2({ audit, update, openFinding }: { audit: Audit; update:
             </button>
           ))}
         </div>
-        <p className="muted">The choice prints as a ✓ in Section 2.1 and fills the opinion text in Section 7.2.</p>
+        <p className="muted">The choice prints as a ✓ in the summary and fills the formal opinion text.</p>
       </Section>
-      <Section kicker="2.2" title="Summary of findings by risk rating">
-        <p className="muted">Counted automatically from the findings. Set each finding’s rating and the “Repeated” tick in Section 5.</p>
+      <Section kicker="Summary" title="Summary of findings by risk rating">
+        <p className="muted">Counted automatically from the findings. Set each finding’s rating and the “Repeated” tick in Finding detail.</p>
         <table className="edit-table">
           <thead><tr><th>Risk rating</th><th className="num">No. found</th><th className="num">No. repeated</th><th>Action within</th></tr></thead>
           <tbody>{RATINGS.map((r, i) => <tr key={r.id}><td><b>{r.short}</b></td><td className="num">{counts[i].found}</td><td className="num">{counts[i].repeated}</td><td>{r.within}</td></tr>)}</tbody>
         </table>
-      </Section>
-      <Section kicker="2.3" title="Key observations">
-        <KeyObservationsEditor audit={audit} update={update} openFinding={openFinding} />
       </Section>
     </>
   );
@@ -111,12 +118,13 @@ export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
   ];
   return (
     <>
-      <Section kicker="3.1" title="Income analysis">
+      <Include audit={audit} update={update} keys={['income', 'tithe']} />
+      <Section kicker="Financial overview" title="Income analysis">
         <EditableTable<AmountRow> cols={amountCols('Income category')} rows={audit.income}
           onChange={(income) => update((a) => ({ ...a, income }))} {...pasteable(audit, update, 'income', true)} blank={() => ({ category: '', amount: null })}
           footer={<tr><td><b>TOTAL INCOME</b></td><td className="num"><b>{fmtUGX(tIn)}</b></td><td /></tr>} />
       </Section>
-      <Section kicker="3.2" title="Expenditure analysis">
+      <Section kicker="Financial overview" title="Expenditure analysis">
         <EditableTable<AmountRow> cols={amountCols('Expenditure category')} rows={audit.expenditure}
           onChange={(expenditure) => update((a) => ({ ...a, expenditure }))} {...pasteable(audit, update, 'expenditure', true)} blank={() => ({ category: '', amount: null })}
           footer={<>
@@ -125,7 +133,7 @@ export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
           </>} />
         {(audit.custom?.income || audit.custom?.expenditure) && <p className="muted">Net surplus / (deficit) uses the Actual column of a pasted table (or its last amount column): UGX {fmtUGX(tIn - tEx) || '0'}.</p>}
       </Section>
-      <Section kicker="3.3" title="Tithe remittance compliance schedule">
+      <Section kicker="Financial overview" title="Tithe remittance compliance schedule">
         <EditableTable<TitheRow>
           cols={[
             { key: 'month', label: 'Month', readOnly: true, width: '28%' },
@@ -153,7 +161,8 @@ const RISK_LEVELS = ['', 'High', 'Medium', 'Low'];
 
 export function Section4({ audit, update }: { audit: Audit; update: Upd }) {
   return (
-    <Section kicker="Section 4" title="Internal controls assessment">
+    <Section kicker="Checklists" title="Internal controls assessment">
+      <Include audit={audit} update={update} keys={['controls']} />
       <p className="muted">S = Satisfactory · NI = Needs improvement · U = Unsatisfactory · NA = Not applicable. Paste columns: Control activity | Rating | Risk level, or Group | Control activity | Rating | Risk level.</p>
       <EditableTable<ControlRow>
         cols={[
@@ -185,7 +194,8 @@ function fixGroup<T extends { group: string }>(groups: readonly string[]) {
 
 export function Section6({ audit, update }: { audit: Audit; update: Upd }) {
   return (
-    <Section kicker="Section 6" title="Statutory and SDA compliance checklist">
+    <Section kicker="Checklists" title="Statutory and SDA compliance checklist">
+      <Include audit={audit} update={update} keys={['compliance']} />
       <p className="muted">Paste columns: Compliance requirement | Compliant, or Group | Compliance requirement | Compliant.</p>
       <EditableTable<ComplianceRow>
         cols={[
@@ -204,16 +214,17 @@ export function Section6({ audit, update }: { audit: Audit; update: Upd }) {
 export function Section7({ audit, update }: { audit: Audit; update: Upd }) {
   return (
     <>
-      <Section kicker="7.2" title="Auditor’s opinion">
-        <Field label="Opinion (same as Section 2.1)">
+      <Include audit={audit} update={update} keys={['signatures', 'distribution', 'verse']} />
+      <Section kicker="Optional sign-off" title="Auditor’s formal opinion">
+        <Field label="Opinion (same as in Summary)">
           <Select value={audit.opinion} onChange={(v) => update((a) => ({ ...a, opinion: v }))} options={[{ value: '', label: '— choose —' }, ...OPINIONS.map((o) => ({ value: o.id, label: o.label }))]} />
         </Field>
         <Field label="Basis for opinion">
           <Area rows={5} value={audit.basisForOpinion} onChange={(v) => update((a) => ({ ...a, basisForOpinion: v }))} placeholder="Explain the matters that led to a qualified, adverse or disclaimer opinion." />
         </Field>
       </Section>
-      <Section kicker="7.3" title="Signature block">
-        <p className="muted">Names come from Section 1 (Prepared by, Conference Treasurer, Board Chairperson). Signatures and dates print as blank lines for signing.</p>
+      <Section kicker="Optional sign-off" title="Signature block">
+        <p className="muted">Names come from Report details (Prepared by, Conference Treasurer, Board Chairperson). Signatures and dates print as blank lines for signing.</p>
       </Section>
     </>
   );
@@ -221,7 +232,7 @@ export function Section7({ audit, update }: { audit: Audit; update: Upd }) {
 
 export function Section8({ audit, update }: { audit: Audit; update: Upd }) {
   return (
-    <Section kicker="Section 8" title="Report distribution and action tracking log">
+    <Section kicker="Optional sign-off" title="Report distribution and action tracking log">
       <EditableTable<DistributionRow>
         cols={[
           { key: 'recipient', label: 'Recipient' },

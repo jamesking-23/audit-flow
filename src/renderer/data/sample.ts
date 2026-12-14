@@ -50,7 +50,9 @@ export function sampleAudit(): Audit {
   const k4 = ko('Lack of Cheque Payment Vouchers', [0], [0], [0], [0, 2]);
   const k5 = ko('No Budget Prepared', [0], [0], [0, 2], [0, 1]);
   const k6 = ko('Filing System Needs to Be Improved', [0, 1], [0, 1], [0, 1], [0, 1]);
-  a.keyObservations = [k1, k2, k3, k4, k5, k6];
+  const k7 = ko('Church Board Minutes Not Available', [0], [0], [0], [0]);
+  const k8 = ko('No Asset Register', [0], [0], [0], [0]);
+  a.keyObservations = [k7, k5, k1, k2, k3, k4, k6, k8];
 
   // Extra Section 5 detail on the first finding.
   a = patchFinding(a, k1.id, {
@@ -62,7 +64,17 @@ export function sampleAudit(): Audit {
     ],
     showResponse: true,
     response: 'Agreed. The Board resolved on 12/10/2025 that all collections will be banked intact every week.',
+    amount: 570000, amountLabel: 'Funds spent before banking',
   });
+  a.trustFunds = [
+    { fund: 'Tithe', year: '2024', collections: 18450000, remittances: 16900000 },
+    { fund: 'Camp Meeting Offering', year: '2024', collections: 1240000, remittances: 800000 },
+    { fund: 'Combined Offerings 50%', year: '2024', collections: 2310000, remittances: 2100000 },
+    { fund: '13th Sabbath', year: '2024', collections: 385000, remittances: 0 },
+    { fund: 'Tithe', year: '2025', collections: 9870000, remittances: 9100000 },
+    { fund: 'Combined Offerings 50%', year: '2025', collections: 1260000, remittances: 1150000 },
+  ];
+  a.clarification = { ...a.clarification!, totalCollections: 6420000, trustRemitted: 4380000, notDeclared: 450000, notBanked: 300000 };
   a = patchFinding(a, k2.id, { repeated: true });
   a.includeMatrix = true;
   return a;

@@ -3,7 +3,7 @@ import {
   DEFAULT_CONTROLS, DEFAULT_COMPLIANCE, MONTHS, DUE_BY_RATING,
   AUDIT_AREAS, type Rating,
 } from './data/library';
-import { findKeyObs, KEY_DETAILS, detailOf } from './data/keyObservations';
+import { findKeyObs, KEY_DETAILS, detailOf, categoryOf } from './data/keyObservations';
 
 export interface Meta {
   churchName: string; address: string; district: string; regNo: string; ngoNo: string;
@@ -26,6 +26,10 @@ export interface Finding {
   id: string; title: string; area: string; rating: Rating | ''; condition: string;
   cause: string; risk: string; action: string; owner: string; due: string; repeated: boolean;
   showEvidence: boolean; evidence: EvidenceRow[]; showResponse: boolean; response: string;
+  /** Report heading the finding is grouped under (Masanafu headings). Empty = from the library. */
+  category?: string;
+  /** Money involved, e.g. a financial loss, with its label. */
+  amount?: number | null; amountLabel?: string;
 }
 /** A Section 2.3 key observation. Causes, risks and actions can each hold one or more items. */
 export interface KeyObservation {
@@ -37,6 +41,51 @@ export interface KeyObservation {
 
 /** A key observation's conditions, whichever version saved it. */
 export const conditionsOf = (k: KeyObservation): string[] => (k.conditions ?? (k.condition ? [k.condition] : []));
+
+/** Every part of the report the auditor can switch on or off. */
+export const SECTION_LIST = [
+  { key: 'title', label: 'Title block (church, audit report, period)', group: 'Opening' },
+  { key: 'addressee', label: 'Addressee and date', group: 'Opening' },
+  { key: 'engagement', label: 'Audit engagement details', group: 'Opening' },
+  { key: 'standards', label: 'Audit standards and basis', group: 'Opening' },
+  { key: 'scope', label: 'Scope of the audit', group: 'Opening' },
+  { key: 'opinion', label: 'Overall audit opinion', group: 'Summary' },
+  { key: 'ratings', label: 'Summary of findings by risk rating', group: 'Summary' },
+  { key: 'keyObs', label: 'Key observations (short list)', group: 'Summary' },
+  { key: 'income', label: 'Income and expenditure analysis', group: 'Financial overview' },
+  { key: 'tithe', label: 'Monthly tithe remittance schedule', group: 'Financial overview' },
+  { key: 'controls', label: 'Internal controls checklist', group: 'Checklists' },
+  { key: 'compliance', label: 'Statutory and SDA compliance checklist', group: 'Checklists' },
+  { key: 'findings', label: 'Detailed audit findings (landscape)', group: 'Findings' },
+  { key: 'ratingInFindings', label: 'Risk rating shown on each finding', group: 'Findings' },
+  { key: 'trust', label: 'Policy compliance: trust funds schedule', group: 'Findings' },
+  { key: 'clarification', label: 'Clarification of financial irregularities', group: 'Findings' },
+  { key: 'lossSummary', label: 'Summary of financial loss', group: 'Findings' },
+  { key: 'closing', label: 'Closing statement', group: 'Closing' },
+  { key: 'signoff', label: 'Signed by auditor, with cc list', group: 'Closing' },
+  { key: 'signatures', label: 'Opinion and three-person signature block', group: 'Closing' },
+  { key: 'distribution', label: 'Distribution and action tracking log', group: 'Closing' },
+  { key: 'verse', label: 'Closing scripture and retention note', group: 'Closing' },
+] as const;
+export type SectionKey = (typeof SECTION_LIST)[number]['key'];
+/** Defaults follow the CUC internal audit report (Masanafu). */
+export const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
+  title: true, addressee: true, engagement: false, standards: false, scope: false,
+  opinion: false, ratings: false, keyObs: false, income: false, tithe: false,
+  controls: false, compliance: false, findings: true, ratingInFindings: false, trust: true, clarification: true,
+  lossSummary: false, closing: true, signoff: true, signatures: false, distribution: false, verse: false,
+};
+export const isOn = (a: Audit, k: SectionKey) => (a.sections?.[k] ?? DEFAULT_SECTIONS[k]);
+
+export interface TrustRow { fund: string; year: string; collections: number | null; remittances: number | null }
+export interface Clarification {
+  text: string; response: string;
+  totalCollections: number | null; trustRemitted: number | null; notDeclared: number | null; notBanked: number | null;
+  note: string; risks: string; recommendations: string;
+}
+export interface Letter { addressee: string; date: string; intro: string; closing: string; appreciation: string; signedBy: string; team: string; cc: string }
+
+export const TRUST_FUNDS = ['Tithe', 'Camp Meeting Offering', 'Camp Meeting Offering 100%', 'Camp Meeting Offering 50%', 'Combined Offerings 50%', 'Prime Radio', 'Hope TV Channel', '13th Sabbath', 'Operation Unity', 'Kireka Hospital', 'Adventist Medical School (Kigali)'];
 
 /** A table pasted from Excel exactly as copied (any number of columns and rows). */
 export interface Grid { headers: string[]; rows: string[][] }
@@ -59,17 +108,57 @@ export interface Audit {
   compliance: ComplianceRow[];
   distribution: DistributionRow[];
   includeMatrix: boolean;
+  sections?: Partial<Record<SectionKey, boolean>>;
+  letter?: Letter;
+  trustFunds?: TrustRow[];
+  trustText?: { intro: string; risks: string; recommendations: string };
+  clarification?: Clarification;
 }
 
 export interface Settings {
   fullName: string; designation: string; icpauNo: string; supervisor: string; phone: string;
   email: string; confTreasurer: string; refPrefix: string; nextRefNo: number;
   usePreparedBy: boolean; autoUpdate: boolean;
+  /** Letter-style addressee printed at the top of each report. */
+  addressee?: string;
+  /** Left side of the page footer. */
+  footerText?: string;
 }
+
+export const DEFAULT_ADDRESSEE = 'The Executive Treasurer\nSDA Church Central (U) Conference\nP.O. Box 22, Kampala';
+
+export function defaultLetter(settings?: Settings): Letter {
+  return {
+    addressee: settings?.addressee || DEFAULT_ADDRESSEE,
+    date: '',
+    intro: 'The matters detailed in this report reflect matters coming to our attention during the course of the audit. We are requesting you to respond to each issue raised.',
+    closing: 'All recommendations, among others, will minimise chances of errors and fraud, and will boost operational efficiency and financial performance.',
+    appreciation: 'We appreciate the cooperation given to us by the Church Pastor and Treasurer.',
+    signedBy: settings?.fullName ?? '',
+    team: 'CUC Internal Audit Team',
+    cc: 'C.U.C Officers\nChurch Pastor\nChurch Board',
+  };
+}
+
+export const DEFAULT_TRUST_TEXT = {
+  intro: 'We observed the following trust funds collected and not remitted to the Conference Treasury.',
+  risks: 'Trust funds not remitted.\nNo segregation of duties as required by the accounting practice.\nSensitivity of management on financial information wanting.\nTimely reporting of finances is weak.',
+  recommendations: 'Put in place internal control measures that will help control movement of funds, safeguard church funds and clean records, checked and verified by designated individuals and properly filed.\nRemit outstanding funds to CUC treasury.',
+};
+
+export const DEFAULT_CLARIFICATION: Clarification = {
+  text: 'We contacted the Treasurer in charge to clarify on the above irregularities but we did not receive any response.',
+  response: '',
+  totalCollections: null, trustRemitted: null, notDeclared: null, notBanked: null,
+  note: '',
+  risks: 'Unauthorised expenditure.\nInternal controls are not functional.\nSensitivity of management on financial information wanting.\nMisappropriation of church funds.',
+  recommendations: 'All expenditure should be authorised by the Church Board.\nCorrective action is needed to rectify this anomaly.\nEstablish a finance committee to oversee church finances.',
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   fullName: '', designation: 'Internal Auditor', icpauNo: '', supervisor: '', phone: '', email: '',
   confTreasurer: '', refPrefix: 'CUC-IA', nextRefNo: 1, usePreparedBy: true, autoUpdate: true,
+  addressee: DEFAULT_ADDRESSEE, footerText: 'SDA Church CUC Audit Service',
 };
 
 let seq = 0;
@@ -119,6 +208,11 @@ export function blankAudit(settings?: Settings): Audit {
       { recipient: '', role: 'Church Board Chairperson', date: '', mode: '', ack: '' },
     ],
     includeMatrix: false,
+    sections: { ...DEFAULT_SECTIONS },
+    letter: defaultLetter(settings),
+    trustFunds: [],
+    trustText: { ...DEFAULT_TRUST_TEXT },
+    clarification: { ...DEFAULT_CLARIFICATION },
   };
 }
 
@@ -305,6 +399,7 @@ export function findingsView(a: Audit): FindingView[] {
       risk: f.risk || from23.risk,
       action: f.action || from23.action,
       area: f.area || d?.area || '',
+      category: f.category || categoryOf(t ? t.title : ''),
       rating,
       owner: f.owner || d?.owner || '',
       due: f.due || DUE_BY_RATING[rating],
@@ -341,7 +436,13 @@ export function migrate(a: Audit): Audit {
   const findings = a.findings.filter((f) => kobs.some((k) => k.id === f.id));
   // "Uganda Union Mission" is no longer part of the report: drop the unused default distribution row.
   const distribution = a.distribution.filter((d) => !(d.role === 'Uganda Union Mission Auditor' && !d.recipient && !d.date && !d.ack));
-  return { ...a, keyObservations: kobs, findings, distribution };
+  return {
+    ...a, keyObservations: kobs, findings, distribution,
+    letter: a.letter ?? defaultLetter(),
+    trustFunds: a.trustFunds ?? [],
+    trustText: a.trustText ?? { ...DEFAULT_TRUST_TEXT },
+    clarification: a.clarification ?? { ...DEFAULT_CLARIFICATION },
+  };
 }
 
 export const AREA_CHOICES = ['', ...AUDIT_AREAS];
@@ -352,4 +453,48 @@ export function deadlineText(due: string): string {
   if (!d) return '';
   if (/cycle|next|month|immediate/i.test(d) && !/^\d/.test(d)) return d.charAt(0).toLowerCase() + d.slice(1);
   return `within ${d}${/report/i.test(d) ? '' : ' of this report'}`;
+}
+
+/** Trust funds: outstanding per row, totals per year and overall. */
+export function trustSummary(a: Audit) {
+  const rows = (a.trustFunds ?? []).map((r) => ({ ...r, outstanding: (r.collections ?? 0) - (r.remittances ?? 0) }));
+  const years = [...new Set(rows.map((r) => r.year.trim()))];
+  const byYear = years.map((y) => {
+    const rs = rows.filter((r) => r.year.trim() === y);
+    return { year: y, rows: rs, collections: sum(rs.map((r) => r.collections)), remittances: sum(rs.map((r) => r.remittances)), outstanding: rs.reduce((x, r) => x + r.outstanding, 0) };
+  });
+  return { byYear, collections: sum(rows.map((r) => r.collections)), remittances: sum(rows.map((r) => r.remittances)), outstanding: rows.reduce((x, r) => x + r.outstanding, 0) };
+}
+
+/** Local church funds analysis: collections less trust remitted, undeclared and not banked. */
+export function localFunds(c: Clarification) {
+  const cashBalance = (c.totalCollections ?? 0) - (c.trustRemitted ?? 0);
+  const balance = cashBalance - (c.notDeclared ?? 0) - (c.notBanked ?? 0);
+  return { cashBalance, balance, filled: [c.totalCollections, c.trustRemitted, c.notDeclared, c.notBanked].some((x) => x !== null) };
+}
+
+/** Findings grouped under their headings, in Masanafu order, with letters (a), (b)… within each heading. */
+export function groupedFindings(a: Audit, categories: readonly string[]) {
+  const fv = findingsView(a);
+  const used = [...categories, ...new Set(fv.map((f) => f.category || 'Other Matters').filter((c) => !categories.includes(c)))];
+  return used.map((c) => {
+    const items = fv.filter((f) => (f.category || 'Other Matters') === c);
+    return { category: c, items: items.map((f, i) => ({ f, letter: items.length > 1 ? `(${String.fromCharCode(97 + i)})` : '' })) };
+  }).filter((g) => g.items.length);
+}
+
+/** Money amounts recorded on findings, plus trust and local-fund shortfalls, for the financial loss summary. */
+export function lossItems(a: Audit) {
+  const out = findingsView(a).filter((f) => (f.amount ?? 0) !== 0).map((f) => ({ label: f.title, kind: f.amountLabel || 'Financial loss', amount: f.amount ?? 0 }));
+  const t = trustSummary(a);
+  if (isOn(a, 'trust') && t.outstanding) out.push({ label: 'Trust funds not remitted', kind: 'Outstanding remittance', amount: t.outstanding });
+  const c = a.clarification;
+  if (c && isOn(a, 'clarification')) { const l = localFunds(c); if (l.filled && l.balance) out.push({ label: 'Local church funds not accounted for', kind: 'Unaccounted balance', amount: l.balance }); }
+  return out;
+}
+
+/** The audit period as printed in titles. */
+export function periodText(m: Meta) {
+  const from = clean(m.periodFrom), to = clean(m.periodTo);
+  return from || to ? `${from}${from && to ? ' – ' : ''}${to}` : '';
 }

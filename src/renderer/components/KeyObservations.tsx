@@ -14,7 +14,7 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
   const patch = (id: string, p: Partial<KeyObservation>) => setList(list.map((k) => (k.id === id ? { ...k, ...p } : k)));
   const add = () => setList([...list, newKeyObservation()]);
   const remove = (id: string, n: number) => {
-    if (!window.confirm(`Delete key observation ${n}? Its Section 5 finding is deleted too.`)) return;
+    if (!window.confirm(`Delete finding ${n}?`)) return;
     update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((x) => x.id !== id), findings: a.findings.filter((f) => f.id !== id) }));
   };
   const needs = Object.fromEntries(findingsView(audit).map((f) => [f.id, f.needs.length]));
@@ -27,7 +27,7 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
   return (
     <div className="kobs">
       {list.length === 0 && (
-        <p className="muted">Enter each issue here once. Section 5 then fills itself with the detailed finding, adding the audit area, risk rating, owner and due date.</p>
+        <p className="muted">Enter each issue once. Its detailed wording, heading, rating, owner and deadline fill in automatically (see Finding detail).</p>
       )}
       {list.map((k, i) => (
         <div key={k.id} className="card kob">
@@ -43,8 +43,8 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
           <MultiPick label="Risk" options={findKeyObs(k.title)?.risks ?? []} value={k.risks} onChange={(risks) => patch(k.id, { risks })} />
           <MultiPick label="Action required" options={findKeyObs(k.title)?.actions ?? []} value={k.actions} onChange={(actions) => patch(k.id, { actions })} />
           <div className="row">
-            <button className="btn ghost sm" onClick={() => openFinding(k.id)}><Icon name="table" size={15} />Section 5 detail · F{String(i + 1).padStart(3, '0')}</button>
-            {needs[k.id] > 0 && <span className="needs-note">{needs[k.id]} item{needs[k.id] > 1 ? 's' : ''} to type in Section 5</span>}
+            <button className="btn ghost sm" onClick={() => openFinding(k.id)}><Icon name="table" size={15} />Finding detail · F{String(i + 1).padStart(3, '0')}</button>
+            {needs[k.id] > 0 && <span className="needs-note">{needs[k.id]} item{needs[k.id] > 1 ? 's' : ''} to type in Finding detail</span>}
           </div>
         </div>
       ))}

@@ -1,7 +1,7 @@
 // Audit Flow application shell: title bar, ribbon, File panel, section outline, editor and live A4 preview.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isDesktop, type UpdateStatus, type RecoveryItem } from './api';
-import { blankAudit, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, findingsView, patchFinding, newKeyObservation, migrate, type Audit, type Settings, type Finding } from './model';
+import { blankAudit, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, findingsView, patchFinding, newKeyObservation, migrate, isOn, type Audit, type Settings, type Finding, type SectionKey } from './model';
 import { sampleAudit } from './data/sample';
 import { RATINGS, DUE_BY_RATING, type Rating } from './data/library';
 import { KEY_OBSERVATIONS, KEY_DETAILS } from './data/keyObservations';
@@ -9,17 +9,23 @@ import { Icon } from './components/Icon';
 import { Report } from './components/Report';
 import { Composer } from './components/Composer';
 import { Section1, Section2, Section3, Section4, Section6, Section7, Section8 } from './components/Sections';
+import { ContentsEditor, LetterEditor, SignoffEditor, TrustEditor, ClarificationEditor } from './components/ReportParts';
+import { printPageCss } from './components/Report';
 import { buildDocx } from './exportDocx';
 
-const SECTIONS = [
-  { id: 's1', label: '1 Engagement details', kids: ['Header block', '1.1 Standards & basis', '1.2 Scope'] },
-  { id: 's2', label: '2 Executive summary', kids: ['2.1 Opinion', '2.2 By risk rating', '2.3 Key observations'] },
-  { id: 's3', label: '3 Financial overview', kids: ['3.1 Income', '3.2 Expenditure', '3.3 Tithe remittance'] },
-  { id: 's4', label: '4 Internal controls', kids: [] },
-  { id: 's5', label: '5 Detailed findings', kids: [] },
-  { id: 's6', label: '6 Compliance checklist', kids: [] },
-  { id: 's7', label: '7 Opinion & signatures', kids: ['7.1 Management responsibility', '7.2 Opinion', '7.3 Signatures'] },
-  { id: 's8', label: '8 Distribution log', kids: [] },
+/** Outline in the order of the CUC internal audit report. `st` = index into sectionStatus, `keys` = report parts. */
+const SECTIONS: { id: string; label: string; kids: string[]; st: number | null; keys: SectionKey[] }[] = [
+  { id: 'contents', label: 'Report contents', kids: [], st: null, keys: [] },
+  { id: 's1', label: 'Report details', kids: ['Church and period', 'Addressee and introduction', 'Audit team, standards, scope'], st: 0, keys: ['title', 'addressee', 'engagement', 'standards', 'scope'] },
+  { id: 's2', label: 'Findings', kids: [], st: 1, keys: ['findings'] },
+  { id: 's5', label: 'Finding detail', kids: [], st: 4, keys: ['findings'] },
+  { id: 's4', label: 'Trust funds', kids: [], st: null, keys: ['trust'] },
+  { id: 's5c', label: 'Clarification', kids: [], st: null, keys: ['clarification'] },
+  { id: 's9', label: 'Closing and sign-off', kids: [], st: null, keys: ['closing', 'signoff'] },
+  { id: 's6', label: 'Opinion and summary', kids: [], st: 6, keys: ['opinion', 'ratings', 'keyObs'] },
+  { id: 's7', label: 'Financial overview', kids: ['Income', 'Expenditure', 'Tithe remittance'], st: 2, keys: ['income', 'tithe'] },
+  { id: 's8', label: 'Checklists', kids: ['Internal controls', 'Compliance checklist'], st: 3, keys: ['controls', 'compliance'] },
+  { id: 's10', label: 'Signatures and distribution', kids: [], st: 7, keys: ['signatures', 'distribution', 'verse'] },
 ];
 const TABS = ['File', 'Home', 'Findings', 'Tables', 'Review', 'Export'] as const;
 type FilePage = 'info' | 'new' | 'open' | 'save' | 'recover' | 'print' | 'export' | 'details' | 'updates' | 'about';
@@ -145,7 +151,7 @@ export function App() {
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
   const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Internal Audit Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
   const word = async () => {
-    const bytes = await buildDocx(audit, settings.fullName);
+    const bytes = await buildDocx(audit, settings.fullName, settings.footerText || 'SDA Church CUC Audit Service');
     const r = await api.exportBytes({ bytes, suggestedName: suggested('.docx'), ext: 'docx', label: 'Word document' });
     if (r) { say('Word document saved'); setBackstage(null); }
   };
@@ -170,7 +176,7 @@ export function App() {
   };
   const deleteCurrent = () => {
     if (curIdx < 0) return;
-    if (!window.confirm(`Delete finding ${curIdx + 1}: ${cur.title || 'untitled'}? It is removed from 2.3 as well.`)) return;
+    if (!window.confirm(`Delete finding ${curIdx + 1}: ${cur.title || 'untitled'}? It is removed from the report.`)) return;
     update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((k) => k.id !== current), findings: a.findings.filter((f) => f.id !== current) }));
   };
   const openFinding = (id: string) => { setCurrent(id); setSec('s5'); setOpenSec('s5'); };
@@ -190,11 +196,12 @@ export function App() {
 
   const zoom = zoomSet ?? fit;
   const status = useMemo(() => sectionStatus(audit), [audit]);
-  const pct = Math.round((status.reduce((x, y) => x + y, 0) / 16) * 100);
+  const counted = SECTIONS.filter((s) => s.st !== null && (s.keys.length === 0 || s.keys.some((k) => isOn(audit, k))));
+  const pct = counted.length ? Math.round((counted.reduce((x, s) => x + status[s.st!], 0) / (counted.length * 2)) * 100) : 0;
 
   // ----- ribbon content -----
   type Btn = { icon: string; label: string; run: () => void; color?: string; on?: boolean; disabled?: boolean };
-  const tableSection = ['s1', 's3', 's4', 's6', 's8'].includes(sec);
+  const tableSection = ['s1', 's4', 's7', 's8', 's10'].includes(sec);
   const clickPaste = () => {
     const btn = document.querySelector<HTMLButtonElement>('.editor .table-tools .btn');
     if (btn) btn.click(); else say('Open a section with a table first (1, 3, 4, 6 or 8)');
@@ -208,7 +215,7 @@ export function App() {
     [],
     [
       { name: 'Clipboard', btns: [{ icon: 'grid', label: 'From Excel', run: clickPaste, disabled: !tableSection && sec !== 's5' }] },
-      { name: 'Report', btns: [{ icon: 'heading', label: 'Header', run: () => { setSec('s1'); setOpenSec('s1'); } }, { icon: 'hash', label: 'Ref no.', run: () => { setSec('s1'); setOpenSec('s1'); } }] },
+      { name: 'Report', btns: [{ icon: 'check', label: 'Contents', run: () => { setSec('contents'); setOpenSec('contents'); } }, { icon: 'heading', label: 'Header', run: () => { setSec('s1'); setOpenSec('s1'); } }, { icon: 'hash', label: 'Ref no.', run: () => { setSec('s1'); setOpenSec('s1'); } }] },
       { name: 'View', btns: [
         { icon: 'eye', label: showPreview ? 'Hide preview' : 'Show preview', run: () => setShowPreview(!showPreview), on: showPreview },
         { icon: 'grid', label: 'Fit page', run: () => setZoom(null), on: zoomSet === null },
@@ -239,9 +246,10 @@ export function App() {
       { name: 'Rows', btns: [{ icon: 'rowAdd', label: 'Add row', run: clickAddRow, disabled: !tableSection }] },
       { name: 'Go to table', btns: [
         { icon: 'table', label: 'Scope', run: () => setSec('s1') },
-        { icon: 'sigma', label: 'Income & tithe', run: () => setSec('s3') },
-        { icon: 'table', label: 'Controls', run: () => setSec('s4') },
-        { icon: 'table', label: 'Compliance', run: () => setSec('s6') },
+        { icon: 'sigma', label: 'Trust funds', run: () => setSec('s4') },
+        { icon: 'sigma', label: 'Income & tithe', run: () => setSec('s7') },
+        { icon: 'table', label: 'Controls', run: () => setSec('s8') },
+        { icon: 'table', label: 'Compliance', run: () => setSec('s8') },
       ] },
     ],
     [
@@ -249,7 +257,7 @@ export function App() {
         { icon: 'scan', label: 'Brackets', run: () => setReview(findBrackets(audit)) },
         { icon: 'contrast', label: 'Black only', run: () => say('Report output is always pure black on white') },
       ] },
-      { name: 'Opinion', btns: [{ icon: 'check', label: 'Opinion', run: () => setSec('s2') }, { icon: 'pen', label: 'Signatures', run: () => setSec('s7') }] },
+      { name: 'Opinion', btns: [{ icon: 'check', label: 'Opinion', run: () => setSec('s6') }, { icon: 'pen', label: 'Sign-off', run: () => setSec('s9') }] },
     ],
     [
       { name: 'Output', btns: [{ icon: 'print', label: 'Print', run: print }, { icon: 'pdf', label: 'PDF', run: pdf }, { icon: 'word', label: 'Word', run: word }] },
@@ -270,7 +278,7 @@ export function App() {
   }, [showPreview]);
   useEffect(() => {
     const host = previewRef.current;
-    const el = host?.querySelector(sec === 's5' && current ? '.r-finding.r-focus' : `[data-sec="${sec}"]`) as HTMLElement | null;
+    const el = host?.querySelector(sec === 's5' && current ? '.r-focus' : `[data-sec="${sec}"]`) as HTMLElement | null;
     if (host && el) host.scrollTo({ top: host.scrollTop + el.getBoundingClientRect().top - host.getBoundingClientRect().top - 12, behavior: 'smooth' });
   }, [sec, current, zoomSet]);
 
@@ -324,13 +332,14 @@ export function App() {
           <div className="outline-title">{clean(audit.meta.churchName) || 'New audit'}{audit.meta.periodTo ? ` · ${audit.meta.periodTo.slice(-4)}` : ''}</div>
           <div className="muted small">Report outline · {pct}% complete</div>
           <div className="progress"><div style={{ width: `${pct}%` }} /></div>
-          {SECTIONS.map((s, i) => {
+          {SECTIONS.map((s) => {
+            const off = s.keys.length > 0 && !s.keys.some((k) => isOn(audit, k));
             const kids = s.id === 's5' ? view.map((f, j) => ({ id: f.id, label: `F${String(j + 1).padStart(3, '0')} ${f.title || 'Untitled'}` })) : s.kids.map((k) => ({ id: '', label: k }));
             const isOpen = openSec === s.id;
             return (
               <div key={s.id}>
                 <button className={`osec ${sec === s.id ? 'on' : ''}`} onClick={() => { setSec(s.id); setOpenSec(isOpen && sec === s.id ? null : s.id); }}>
-                  <span className={`sdot s${status[i]}`} /><span className="grow">{s.label}</span>{kids.length > 0 && <span className="muted">{isOpen ? '▾' : '▸'}</span>}
+                  <span className={`sdot s${s.st === null ? (off ? 0 : 2) : status[s.st]}`} /><span className={`grow ${off ? 'osec-off' : ''}`}>{s.label}</span>{off && <span className="muted small">off</span>}{kids.length > 0 && <span className="muted">{isOpen ? '▾' : '▸'}</span>}
                 </button>
                 {isOpen && kids.length > 0 && (
                   <div className="okids">
@@ -345,21 +354,24 @@ export function App() {
         </aside>
 
         <main className="editor">
-          {sec === 's1' && <Section1 audit={audit} update={update} />}
-          {sec === 's2' && <Section2 audit={audit} update={update} openFinding={openFinding} />}
-          {sec === 's3' && <Section3 audit={audit} update={update} />}
-          {sec === 's4' && <Section4 audit={audit} update={update} />}
+          {sec === 'contents' && <ContentsEditor audit={audit} update={update} />}
+          {sec === 's1' && <><Section1 audit={audit} update={update} /><LetterEditor audit={audit} update={update} /></>}
+          {sec === 's2' && <Section2 part="findings" audit={audit} update={update} openFinding={openFinding} />}
           {sec === 's5' && <Composer audit={audit} update={update} current={current} setCurrent={setCurrent} goTo23={() => { setSec('s2'); setOpenSec('s2'); }} />}
-          {sec === 's6' && <Section6 audit={audit} update={update} />}
-          {sec === 's7' && <Section7 audit={audit} update={update} />}
-          {sec === 's8' && <Section8 audit={audit} update={update} />}
+          {sec === 's4' && <TrustEditor audit={audit} update={update} />}
+          {sec === 's5c' && <ClarificationEditor audit={audit} update={update} />}
+          {sec === 's9' && <SignoffEditor audit={audit} update={update} />}
+          {sec === 's6' && <Section2 part="summary" audit={audit} update={update} openFinding={openFinding} />}
+          {sec === 's7' && <Section3 audit={audit} update={update} />}
+          {sec === 's8' && <><Section4 audit={audit} update={update} /><Section6 audit={audit} update={update} /></>}
+          {sec === 's10' && <><Section7 audit={audit} update={update} /><Section8 audit={audit} update={update} /></>}
         </main>
 
         {showPreview && (
           <section className="preview">
             <div className="preview-bar">
               <span className="sync"><span className="pulse" />Live document sync</span>
-              <span className="muted small">Sections 2.2, 2.3 and 5 update as you type</span>
+              <span className="muted small">The report updates as you type</span>
               <div className="grow" />
               <button className="btn primary sm" onClick={pdf}><Icon name="pdf" size={16} color="#fff" />PDF</button>
             </div>
@@ -423,6 +435,7 @@ export function App() {
       )}
 
       {toast && <div className="toast" role="status">{toast}</div>}
+      <style>{printPageCss(audit, settings.footerText || 'SDA Church CUC Audit Service')}</style>
       <div className="print-only"><Report audit={audit} /></div>
     </div>
   );
@@ -523,6 +536,11 @@ function DetailsForm({ settings, onSave }: { settings: Settings; onSave: (s: Set
         {F('Conference Treasurer', 'confTreasurer')}
         {F('Reference prefix', 'refPrefix')}
         {F('Next report number', 'nextRefNo', 'number')}
+      </div>
+      <div className="grid2">
+        <label className="field"><span className="field-label">Reports are addressed to (one line each)</span>
+          <textarea className="input" rows={3} value={s.addressee ?? ''} onChange={(e) => setS({ ...s, addressee: e.target.value })} /></label>
+        {F('Page footer text (the year is added)', 'footerText')}
       </div>
       <label className="check"><input type="checkbox" checked={s.usePreparedBy} onChange={(e) => setS({ ...s, usePreparedBy: e.target.checked })} /> Use my details as Prepared By on new reports</label>
       <div><button className="btn primary" onClick={() => onSave(s)}>Save details</button></div>

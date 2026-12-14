@@ -1,7 +1,8 @@
 // Section 5 — Detailed findings. Each finding comes from a 2.3 key observation: standard issues fill
 // themselves (with area, rating, owner and due date added); custom-typed items are written here.
 import type { Audit, EvidenceRow, FindingView } from '../model';
-import { fmtUGX, sum, findingRef, setCustom, findingsView, patchFinding, AREA_CHOICES } from '../model';
+import { fmtUGX, sum, findingRef, setCustom, findingsView, patchFinding, AREA_CHOICES, parseAmount } from '../model';
+import { CATEGORIES } from '../data/keyObservations';
 import { RATINGS, DUE_BY_RATING, type Rating } from '../data/library';
 import { Field, Select, EditableTable } from './ui';
 import { Icon } from './Icon';
@@ -19,8 +20,8 @@ export function Composer({ audit, update, current, setCurrent, goTo23 }: {
       <div className="empty">
         <Icon name="new" size={40} />
         <h2>No findings yet</h2>
-        <p className="muted">Findings come from the key observations. Add an issue in <b>Section 2.3</b> and it appears here with its full detail.</p>
-        <button className="btn primary" onClick={goTo23}>Go to 2.3 Key observations</button>
+        <p className="muted">Findings come from the key observations. Add an issue in <b>Findings</b> and it appears here with its full detail.</p>
+        <button className="btn primary" onClick={goTo23}>Go to Findings</button>
       </div>
     );
   }
@@ -38,11 +39,11 @@ export function Composer({ audit, update, current, setCurrent, goTo23 }: {
       <div className="editor-head">
         <div><div className="kicker">SECTION 5 · FINDING {idx + 1} · {findingRef(audit, idx)}</div><h2>{f.title || 'Untitled issue'}</h2></div>
         <div className="grow" />
-        <button className="btn ghost" onClick={goTo23}><Icon name="back" size={16} />Edit in 2.3</button>
+        <button className="btn ghost" onClick={goTo23}><Icon name="back" size={16} />Edit in Findings</button>
       </div>
       <p className="muted small">{f.customIssue
-        ? 'This issue was typed in 2.3, so write its detailed wording here.'
-        : 'Filled from 2.3. Add the detail below; anything you change here is used in Section 5 only.'}</p>
+        ? 'This issue was typed in Findings, so write its detailed wording here.'
+        : 'Filled from the dropdown picks in Findings. Change any wording below; your changes are used in the report.'}</p>
 
       {f.needs.length > 0 && (
         <div className="needs">
@@ -61,6 +62,15 @@ export function Composer({ audit, update, current, setCurrent, goTo23 }: {
         </Field>
       </div>
 
+      <div className="grid2">
+        <Field label="Report heading">
+          <Select value={f.category || ''} onChange={(category) => set({ category })} options={[...CATEGORIES, ...(f.category && !CATEGORIES.includes(f.category as never) ? [f.category] : [])]} />
+        </Field>
+        <div className="grid2 tight">
+          <Field label="Amount involved (UGX)"><input className="input" value={f.amount ? fmtUGX(f.amount) : ''} placeholder="Optional" onChange={(e) => set({ amount: parseAmount(e.target.value) })} /></Field>
+          <Field label="Amount label"><input className="input" value={f.amountLabel ?? ''} placeholder="Financial loss" onChange={(e) => set({ amountLabel: e.target.value })} /></Field>
+        </div>
+      </div>
       <DetailText f={f} field="condition" label="Condition" set={set} rows={3} />
       <DetailText f={f} field="cause" label="Cause" set={set} />
       <DetailText f={f} field="risk" label="Risk" set={set} />
@@ -110,8 +120,8 @@ function DetailText({ f, field, label, set, rows = 3 }: {
     <div className="field">
       <div className="row">
         <span className="field-label grow">{label}</span>
-        <span className={`tag ${edited ? 'own' : ''}`}>{edited ? 'Section 5 wording' : fallback ? 'From 2.3' : 'Type here'}</span>
-        {edited && fallback && <button className="link-btn plain" onClick={() => set({ [field]: '' })}>Use 2.3 wording</button>}
+        <span className={`tag ${edited ? 'own' : ''}`}>{edited ? 'Your wording' : fallback ? 'From dropdowns' : 'Type here'}</span>
+        {edited && fallback && <button className="link-btn plain" onClick={() => set({ [field]: '' })}>Use dropdown wording</button>}
       </div>
       <textarea className="input" rows={rows} value={edited ? f[field].trim() === '' ? '' : f[field] : fallback}
         placeholder={`Write the ${label.toLowerCase()} for Section 5`}

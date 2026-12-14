@@ -2,11 +2,13 @@
 // Each issue has its own conditions, causes, risks and actions. Every option is a pair:
 //   [short phrase shown in the 2.3 drop-down, detailed wording written into Section 5].
 import type { Rating } from './library';
+import { MORE_LIBRARY } from './keyObservationsMore';
+export { CATEGORIES, categoryOf } from './keyObservationsMore';
 
 type Pair = [string, string];
 interface Entry { title: string; conditions: Pair[]; causes: Pair[]; risks: Pair[]; actions: Pair[] }
 
-const LIBRARY: Entry[] = [
+const BASE: Entry[] = [
   {
     title: 'No Financial Statement Prepared',
     conditions: [
@@ -412,6 +414,8 @@ const LIBRARY: Entry[] = [
   },
 ];
 
+const LIBRARY: Entry[] = [...BASE, ...MORE_LIBRARY];
+
 /** The standard key observations as the 2.3 drop-downs use them (short phrases). */
 export interface KeyObsTemplate { title: string; conditions: string[]; causes: string[]; risks: string[]; actions: string[] }
 export const KEY_OBSERVATIONS: KeyObsTemplate[] = LIBRARY.map((e) => ({
@@ -446,4 +450,19 @@ export const KEY_DETAILS: Record<string, { area: string; rating: Rating; owner: 
   'Filing System Needs to Be Improved': { area: 'Books of Account & Record Keeping', rating: 'MINOR', owner: 'Church Clerk' },
   'Absence of Finance Committee': { area: 'Governance & Oversight', rating: 'MODERATE', owner: 'Board Chairperson' },
   'Timely Reporting to Stakeholders Not Sufficient': { area: 'Governance & Member Accountability', rating: 'MODERATE', owner: 'Church Treasurer' },
+  'Church Board Minutes Not Available': { area: 'Governance & Oversight', rating: 'MODERATE', owner: 'Church Clerk' },
+  'Financial Statements Do Not Show a Fair View': { area: 'Books of Account & Record Keeping', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Cash Summaries Do Not Tally with Cash Received': { area: 'Cash & Collections Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
+  'Funds Signed Out for Banking Not Banked': { area: 'Bank & Cash Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
+  'Bounced Cheques and Unnecessary Bank Charges': { area: 'Bank & Cash Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Loose Offerings Not Receipted': { area: 'Cash & Collections Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Bank Transactions Not Recorded in Church Books': { area: 'Books of Account & Record Keeping', rating: 'MODERATE', owner: 'Church Treasurer' },
+  'Cash Expensed at Source': { area: 'Cash & Collections Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
+  'No Bank Slips on File': { area: 'Books of Account & Record Keeping', rating: 'MODERATE', owner: 'Church Treasurer' },
+  'Trust Funds Not Remitted to the Conference': { area: 'Assets & Compliance', rating: 'CRITICAL', owner: 'Church Treasurer' },
+  'Expenditure Not Authorised by the Church Board': { area: 'Expenditure & Payment Processing', rating: 'SIGNIFICANT', owner: 'Board Chairperson' },
+  'No Asset Register': { area: 'Assets & Compliance', rating: 'MODERATE', owner: 'Church Clerk' },
+  'Bank Account Opened Without Board Authority': { area: 'Bank & Cash Management', rating: 'SIGNIFICANT', owner: 'Board Chairperson' },
+  'Records Not Provided for Audit': { area: 'Governance & Oversight', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
+  'Lack of Segregation of Duties': { area: 'Cash & Collections Management', rating: 'SIGNIFICANT', owner: 'Board Chairperson' },
 };
