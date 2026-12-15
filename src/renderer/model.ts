@@ -71,7 +71,11 @@ export const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
 };
 export const isOn = (a: Audit, k: SectionKey) => (a.sections?.[k] ?? DEFAULT_SECTIONS[k]);
 
-export interface TrustRow { fund: string; year: string; collections: number | null; remittances: number | null }
+export interface TrustRow { fund: string; collections: number | null; remittances: number | null }
+/** One trust funds table; its year is the table title. */
+export interface TrustTable { id: string; year: string; rows: TrustRow[] }
+export const thisYear = () => String(new Date().getFullYear());
+export const newTrustTable = (year = thisYear()): TrustTable => ({ id: `tt${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, year, rows: [] });
 export interface Clarification {
   text: string; response: string;
   totalCollections: number | null; trustRemitted: number | null; notDeclared: number | null; notBanked: number | null;
@@ -104,7 +108,9 @@ export interface Audit {
   includeMatrix: boolean;
   sections?: Partial<Record<SectionKey, boolean>>;
   letter?: Letter;
-  trustFunds?: TrustRow[];
+  /** Old flat list (fund rows with a year column); moved into trustTables when opened. */
+  trustFunds?: (TrustRow & { year?: string })[];
+  trustTables?: TrustTable[];
   trustText?: { intro: string; risks: string; recommendations: string };
   clarification?: Clarification;
 }
@@ -204,7 +210,7 @@ export function blankAudit(settings?: Settings): Audit {
     includeMatrix: false,
     sections: { ...DEFAULT_SECTIONS },
     letter: defaultLetter(settings),
-    trustFunds: [],
+    trustTables: [newTrustTable()],
     trustText: { ...DEFAULT_TRUST_TEXT },
     clarification: { ...DEFAULT_CLARIFICATION },
   };
@@ -434,7 +440,8 @@ export function migrate(a: Audit): Audit {
   return {
     ...a, keyObservations: kobs, findings, distribution,
     letter: a.letter ?? defaultLetter(),
-    trustFunds: a.trustFunds ?? [],
+    trustTables: a.trustTables ?? trustTablesFrom(a.trustFunds),
+    trustFunds: undefined,
     trustText: a.trustText ?? { ...DEFAULT_TRUST_TEXT },
     clarification: a.clarification ?? { ...DEFAULT_CLARIFICATION },
   };
@@ -451,13 +458,22 @@ export function deadlineText(due: string): string {
 }
 
 /** Trust funds: outstanding per row, totals per year and overall. */
+/** Builds year tables from the old flat list (one table per year, in order of first appearance). */
+function trustTablesFrom(old?: (TrustRow & { year?: string })[]): TrustTable[] {
+  if (!old?.length) return [newTrustTable()];
+  const years = [...new Set(old.map((r) => (r.year ?? '').trim()))];
+  return years.map((y) => ({ ...newTrustTable(y || thisYear()), rows: old.filter((r) => (r.year ?? '').trim() === y).map(({ fund, collections, remittances }) => ({ fund, collections, remittances })) }));
+}
+
+/** Tables that have at least one row. */
+export const filledTrustTables = (a: Audit) => (a.trustTables ?? []).filter((t) => t.rows.length > 0);
+
 export function trustSummary(a: Audit) {
-  const rows = (a.trustFunds ?? []).map((r) => ({ ...r, outstanding: (r.collections ?? 0) - (r.remittances ?? 0) }));
-  const years = [...new Set(rows.map((r) => r.year.trim()))];
-  const byYear = years.map((y) => {
-    const rs = rows.filter((r) => r.year.trim() === y);
-    return { year: y, rows: rs, collections: sum(rs.map((r) => r.collections)), remittances: sum(rs.map((r) => r.remittances)), outstanding: rs.reduce((x, r) => x + r.outstanding, 0) };
+  const byYear = filledTrustTables(a).map((t) => {
+    const rs = t.rows.map((r) => ({ ...r, outstanding: (r.collections ?? 0) - (r.remittances ?? 0) }));
+    return { year: t.year, rows: rs, collections: sum(rs.map((r) => r.collections)), remittances: sum(rs.map((r) => r.remittances)), outstanding: rs.reduce((x, r) => x + r.outstanding, 0) };
   });
+  const rows = byYear.flatMap((y) => y.rows);
   return { byYear, collections: sum(rows.map((r) => r.collections)), remittances: sum(rows.map((r) => r.remittances)), outstanding: rows.reduce((x, r) => x + r.outstanding, 0) };
 }
 

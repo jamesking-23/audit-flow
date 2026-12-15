@@ -359,3 +359,9 @@ textarea.input { line-height: 1.45; }
 .r-matrix td { overflow-wrap: anywhere; }
 .r-matrix .r-table { width: 100%; table-layout: fixed; }
 .r-matrix .r-table td, .r-matrix .r-table th { padding: 2px 3px; }
+.trust-table { border: 1px solid var(--line, #D5DCE3); border-radius: 8px; padding: 10px 12px; margin: 10px 0 14px; }
+.trust-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.trust-year { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--navy); }
+.trust-year .input { width: 90px; font-weight: 700; }
+.add-table { margin-top: 10px; }
+.r-matrix .r-table th { overflow-wrap: anywhere; font-size: 7pt; }

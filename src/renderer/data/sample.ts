@@ -66,13 +66,17 @@ export function sampleAudit(): Audit {
     response: 'Agreed. The Board resolved on 12/10/2025 that all collections will be banked intact every week.',
     amount: 570000, amountLabel: 'Funds spent before banking',
   });
-  a.trustFunds = [
-    { fund: 'Tithe', year: '2024', collections: 18450000, remittances: 16900000 },
-    { fund: 'Camp Meeting Offering', year: '2024', collections: 1240000, remittances: 800000 },
-    { fund: 'Combined Offerings 50%', year: '2024', collections: 2310000, remittances: 2100000 },
-    { fund: '13th Sabbath', year: '2024', collections: 385000, remittances: 0 },
-    { fund: 'Tithe', year: '2025', collections: 9870000, remittances: 9100000 },
-    { fund: 'Combined Offerings 50%', year: '2025', collections: 1260000, remittances: 1150000 },
+  a.trustTables = [
+    { id: 'tt2025', year: '2025', rows: [
+      { fund: 'Tithe', collections: 9870000, remittances: 9100000 },
+      { fund: 'Combined Offerings 50%', collections: 1260000, remittances: 1150000 },
+    ] },
+    { id: 'tt2024', year: '2024', rows: [
+      { fund: 'Tithe', collections: 18450000, remittances: 16900000 },
+      { fund: 'Camp Meeting Offering', collections: 1240000, remittances: 800000 },
+      { fund: 'Combined Offerings 50%', collections: 2310000, remittances: 2100000 },
+      { fund: '13th Sabbath', collections: 385000, remittances: 0 },
+    ] },
   ];
   a.clarification = { ...a.clarification!, totalCollections: 6420000, trustRemitted: 4380000, notDeclared: 450000, notBanked: 300000 };
   a = patchFinding(a, k2.id, { repeated: true });

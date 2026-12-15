@@ -1,9 +1,9 @@
 // Editors for the CUC internal audit report parts: report contents (which sections print),
 // addressee and letter, trust funds schedule, clarification of irregularities and the sign-off.
-import type { Audit, Letter, TrustRow, Clarification, SectionKey } from '../model';
+import type { Audit, Letter, TrustRow, TrustTable, Clarification, SectionKey } from '../model';
 import {
   SECTION_LIST, DEFAULT_SECTIONS, isOn, defaultLetter, DEFAULT_TRUST_TEXT, DEFAULT_CLARIFICATION,
-  TRUST_FUNDS, trustSummary, localFunds, fmtUGX, parseAmount,
+  TRUST_FUNDS, trustSummary, localFunds, fmtUGX, parseAmount, newTrustTable, thisYear, clean,
 } from '../model';
 import { EditableTable, Field, Text, Area, Section } from './ui';
 
@@ -98,32 +98,56 @@ export function SignoffEditor({ audit, update }: { audit: Audit; update: Upd }) 
   );
 }
 
-/** Trust funds collected and remitted, per fund and year. */
+/** Trust funds collected and remitted: one table per year, the year being the table's title. */
 export function TrustEditor({ audit, update }: { audit: Audit; update: Upd }) {
-  const rows = audit.trustFunds ?? [];
+  const tables = audit.trustTables?.length ? audit.trustTables : [newTrustTable()];
   const tt = audit.trustText ?? DEFAULT_TRUST_TEXT;
   const setT = (k: keyof typeof tt) => (v: string) => update((a) => ({ ...a, trustText: { ...(a.trustText ?? DEFAULT_TRUST_TEXT), [k]: v } }));
   const s = trustSummary(audit);
-  const lastYear = rows.length ? rows[rows.length - 1].year : '';
-  const addFunds = () => update((a) => ({ ...a, trustFunds: [...(a.trustFunds ?? []), ...TRUST_FUNDS.slice(0, 8).map((f) => ({ fund: f, year: lastYear, collections: null, remittances: null }))] }));
+  const setTables = (fn: (t: TrustTable[]) => TrustTable[]) => update((a) => ({ ...a, trustTables: fn(a.trustTables?.length ? a.trustTables : tables) }));
+  const patch = (id: string, p: Partial<TrustTable>) => setTables((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
+  const amount = (v: unknown) => (typeof v === 'string' ? parseAmount(v) : (v as number | null));
+  const addTable = () => setTables((ts) => {
+    const last = Number(ts[ts.length - 1]?.year);
+    return [...ts, newTrustTable(Number.isFinite(last) && last > 0 ? String(last - 1) : thisYear())];
+  });
+  const removeTable = (t: TrustTable) => {
+    if (t.rows.length && !window.confirm(`Delete the ${clean(t.year) || 'untitled'} table and its ${t.rows.length} row${t.rows.length > 1 ? 's' : ''}?`)) return;
+    setTables((ts) => ts.filter((x) => x.id !== t.id));
+  };
   return (
     <Section kicker="Policy compliance" title="Trust funds collections and remittance">
       <Include audit={audit} update={update} keys={['trust']} />
-      <p className="muted">One row per fund per year. Outstanding = collections − remittances. Rows for each year print as their own table, with a summary by year when there is more than one.</p>
-      <EditableTable<TrustRow>
-        cols={[
-          { key: 'fund', label: 'Fund', width: '34%' },
-          { key: 'year', label: 'Year', width: '12%' },
-          { key: 'collections', label: 'Collections (UGX)', kind: 'amount' },
-          { key: 'remittances', label: 'Remittances (UGX)', kind: 'amount' },
-        ]}
-        rows={rows}
-        onChange={(r) => update((a) => ({ ...a, trustFunds: r.map((x) => ({ ...x, collections: typeof x.collections === 'string' ? parseAmount(x.collections) : x.collections, remittances: typeof x.remittances === 'string' ? parseAmount(x.remittances) : x.remittances })) }))}
-        blank={() => ({ fund: '', year: lastYear, collections: null, remittances: null })}
-        pasteLabel="Paste from Excel"
-        footer={<tr><td className="r-bold">Total</td><td /><td className="num">{fmtUGX(s.collections)}</td><td className="num">{fmtUGX(s.remittances)}</td><td /></tr>}
-      />
-      <div className="row"><button className="btn sm" onClick={addFunds}>Add the usual trust funds</button><span className="muted small">Outstanding: <b>UGX {fmtUGX(s.outstanding)}</b></span></div>
+      <p className="muted">One table per year, with the year as its title. Outstanding = collections − remittances. A summary across years prints when more than one table has rows.</p>
+      {tables.map((t, i) => {
+        const tc = t.rows.reduce((x, r) => x + (r.collections ?? 0), 0), tr = t.rows.reduce((x, r) => x + (r.remittances ?? 0), 0);
+        return (
+          <div key={t.id} className="trust-table">
+            <div className="trust-head">
+              <label className="trust-year">For the year
+                <input className="input" value={t.year} onChange={(e) => patch(t.id, { year: e.target.value })} aria-label="Table year" inputMode="numeric" />
+              </label>
+              <span className="grow" />
+              <button className="btn sm" onClick={() => patch(t.id, { rows: [...t.rows, ...TRUST_FUNDS.slice(0, 8).filter((f) => !t.rows.some((r) => r.fund === f)).map((fund) => ({ fund, collections: null, remittances: null }))] })}>Add the usual trust funds</button>
+              {tables.length > 1 && <button className="btn sm ghost" onClick={() => removeTable(t)} aria-label={`Delete ${t.year} table`}>Delete table</button>}
+            </div>
+            <EditableTable<TrustRow>
+              cols={[
+                { key: 'fund', label: 'Fund', width: '40%' },
+                { key: 'collections', label: 'Collections (UGX)', kind: 'amount' },
+                { key: 'remittances', label: 'Remittances (UGX)', kind: 'amount' },
+              ]}
+              rows={t.rows}
+              onChange={(r) => patch(t.id, { rows: r.map((x) => ({ fund: x.fund, collections: amount(x.collections), remittances: amount(x.remittances) })) })}
+              blank={() => ({ fund: '', collections: null, remittances: null })}
+              pasteLabel="Paste from Excel"
+              footer={<tr><td className="r-bold">Total {clean(t.year)}</td><td className="num">{fmtUGX(tc)}</td><td className="num">{fmtUGX(tr)}</td><td /></tr>}
+            />
+            {i === tables.length - 1 && <button className="btn add-table" onClick={addTable}>+ Add table</button>}
+          </div>
+        );
+      })}
+      <p className="muted small">Outstanding across all years: <b>UGX {fmtUGX(s.outstanding)}</b></p>
       <Field label="Observation text"><Area rows={2} value={tt.intro} onChange={setT('intro')} /></Field>
       <div className="grid2">
         <Field label="Risk / implication (one per line)"><Area rows={5} value={tt.risks} onChange={setT('risks')} /></Field>

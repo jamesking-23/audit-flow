@@ -8,7 +8,7 @@ import {
 import type { Audit } from './model';
 import {
   clean, fmtUGX, sum, ratingCounts, keyObsForReport, findingsView, conditionsOf, isOn, groupedFindings,
-  numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, trustSummary, localFunds, lossItems,
+  numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, trustSummary, filledTrustTables, localFunds, lossItems,
   periodText, defaultLetter, type Grid, type SectionKey, type FindingView,
 } from './model';
 import { CATEGORIES } from './data/keyObservations';
@@ -198,7 +198,7 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
   const trust = trustSummary(a);
   const clar = a.clarification;
   const lf = clar ? localFunds(clar) : null;
-  const trustOn = on('trust') && (a.trustFunds ?? []).length > 0;
+  const trustOn = on('trust') && filledTrustTables(a).length > 0;
   const clarOn = on('clarification') && !!clar && (!!clean(clar.text) || !!lf?.filled);
   const policyIdx = groups.findIndex((g) => g.category === 'Policy Compliance');
   const insertAt = policyIdx >= 0 ? policyIdx + 1 : groups.findIndex((g) => CATEGORIES.indexOf(g.category as never) > CATEGORIES.indexOf('Policy Compliance'));

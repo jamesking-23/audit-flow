@@ -8,7 +8,7 @@ import type { Audit, FindingView } from '../model';
 import {
   clean, fmtUGX, sum, findingsView, isOn,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, groupedFindings,
-  trustSummary, localFunds, lossItems, periodText, type Grid,
+  trustSummary, filledTrustTables, localFunds, lossItems, periodText, type Grid,
 } from '../model';
 import { RATINGS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 import { CATEGORIES } from '../data/keyObservations';
@@ -88,7 +88,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
   const addrFront = frontOther;
 
   // Rows of the findings table, in Masanafu order: groups, with trust funds and clarification after Policy Compliance.
-  const trustRow = on('trust') && (audit.trustFunds ?? []).length > 0;
+  const trustRow = on('trust') && filledTrustTables(audit).length > 0;
   const clarRow = on('clarification') && !!clar && (clean(clar.text) || lf?.filled);
   const policyIdx = groups.findIndex((g) => g.category === 'Policy Compliance');
   const insertAt = policyIdx >= 0 ? policyIdx + 1 : groups.findIndex((g) => CATEGORIES.indexOf(g.category as (typeof CATEGORIES)[number]) > CATEGORIES.indexOf('Policy Compliance'));
@@ -242,7 +242,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                           <div key={y.year || 'all'}>
                             {y.year && <p className="r-para r-bold">For the year {clean(y.year)}:</p>}
                             <table className="r-table r-inner">
-                              <thead><tr><th>FUND</th><th className="n">COLLECTIONS</th><th className="n">REMITTANCES</th><th className="n">OUTSTANDING</th></tr></thead>
+                              <thead><tr><th style={{ width: '31%' }}>FUND</th><th className="n">COLLECTED</th><th className="n">REMITTED</th><th className="n">OUTSTANDING</th></tr></thead>
                               <tbody>{y.rows.map((r, i) => <tr key={i}><td>{clean(r.fund)}</td><td className="n">{fmtUGX(r.collections)}</td><td className="n">{fmtUGX(r.remittances)}</td><td className="n">{fmtUGX(r.outstanding)}</td></tr>)}</tbody>
                               <tfoot><tr><td>TOTALS</td><td className="n">{fmtUGX(y.collections)}</td><td className="n">{fmtUGX(y.remittances)}</td><td className="n">{fmtUGX(y.outstanding)}</td></tr></tfoot>
                             </table>
@@ -252,7 +252,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                           <>
                             <p className="r-para r-bold">SUMMARY OF TRUST FUNDS NOT REMITTED</p>
                             <table className="r-table r-inner">
-                              <thead><tr><th>PERIOD</th><th className="n">COLLECTIONS</th><th className="n">REMITTANCES</th><th className="n">OUTSTANDING</th></tr></thead>
+                              <thead><tr><th style={{ width: '31%' }}>PERIOD</th><th className="n">COLLECTED</th><th className="n">REMITTED</th><th className="n">OUTSTANDING</th></tr></thead>
                               <tbody>{trust.byYear.map((y) => <tr key={y.year}><td>Trust Funds {clean(y.year)}</td><td className="n">{fmtUGX(y.collections)}</td><td className="n">{fmtUGX(y.remittances)}</td><td className="n">{fmtUGX(y.outstanding)}</td></tr>)}</tbody>
                               <tfoot><tr><td>Total Trust Funds</td><td className="n">{fmtUGX(trust.collections)}</td><td className="n">{fmtUGX(trust.remittances)}</td><td className="n">{fmtUGX(trust.outstanding)}</td></tr></tfoot>
                             </table>
