@@ -1,4 +1,5 @@
 // Section 2.3 Key Observations editor: pick an observation, then tap one or more causes, risks and actions.
+import { ask } from './confirm';
 import { useEffect, useRef, useState } from 'react';
 import type { Audit, KeyObservation } from '../model';
 import { newKeyObservation, findingsView, conditionsOf } from '../model';
@@ -13,8 +14,8 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
   const setList = (next: KeyObservation[]) => update((a) => ({ ...a, keyObservations: next }));
   const patch = (id: string, p: Partial<KeyObservation>) => setList(list.map((k) => (k.id === id ? { ...k, ...p } : k)));
   const add = () => setList([...list, newKeyObservation()]);
-  const remove = (id: string, n: number) => {
-    if (!window.confirm(`Delete finding ${n}?`)) return;
+  const remove = async (id: string, n: number) => {
+    if (!(await ask(`Delete finding ${n}?`, { ok: 'Delete', danger: true }))) return;
     update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((x) => x.id !== id), findings: a.findings.filter((f) => f.id !== id) }));
   };
   const needs = Object.fromEntries(findingsView(audit).map((f) => [f.id, f.needs.length]));

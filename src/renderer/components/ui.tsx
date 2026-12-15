@@ -1,4 +1,5 @@
 // Shared form controls, the editable table and the "Paste from Excel" dialog.
+import { ask } from './confirm';
 import { useState, type ReactNode, type ClipboardEvent } from 'react';
 import { Icon } from './Icon';
 import { fmtUGX, parseAmount, numericCols, gridTotals, totalLabelCol, type Grid } from '../model';
@@ -194,7 +195,7 @@ export function EditableTable<T extends Record<string, unknown>>({
             <button className="btn ghost" onClick={() => onCustom?.({ ...custom, rows: [...custom.rows, custom.headers.map(() => '')] })}><Icon name="rowAdd" size={16} />Add row</button>
             <button className="btn ghost" onClick={() => onCustom?.({ headers: [...custom.headers, `Column ${custom.headers.length + 1}`], rows: custom.rows.map((r) => [...r, '']) })}><Icon name="table" size={16} />Add column</button>
             <div className="grow" />
-            <button className="btn ghost" onClick={() => { if (window.confirm('Go back to the standard columns? The pasted table will be removed.')) onCustom?.(null); }}>Standard columns</button>
+            <button className="btn ghost" onClick={async () => { if (await ask('Go back to the standard columns? The pasted table will be removed.', { ok: 'Use standard columns' })) onCustom?.(null); }}>Standard columns</button>
           </>
         ) : !fixedRows && <button className="btn ghost" onClick={() => onChange([...rows, blank()])}><Icon name="rowAdd" size={16} />Add row</button>}
       </div>

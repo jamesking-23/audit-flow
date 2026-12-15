@@ -11,6 +11,7 @@ import { Composer } from './components/Composer';
 import { Section1, Section2, Section3, Section4, Section6, Section7, Section8 } from './components/Sections';
 import { ContentsEditor, LetterEditor, SignoffEditor, TrustEditor, ClarificationEditor } from './components/ReportParts';
 import { printPageCss } from './components/Report';
+import { ask, ConfirmHost } from './components/confirm';
 import { buildDocx } from './exportDocx';
 
 /** Outline in the order of the CUC internal audit report. `st` = index into sectionStatus, `keys` = report parts. */
@@ -123,29 +124,29 @@ export function App() {
   const restoreSnapshot = async (id: string) => {
     const r = await api.readRecovery(id);
     if (!r?.audit) return;
-    if (dirty && !window.confirm('Replace the current work with this earlier version? (The current work is kept in the recovery history.)')) return;
+    if (dirty && !(await ask('Replace the current work with this earlier version? The current work is kept in the recovery history.', { ok: 'Restore' }))) return;
     await api.writeAutosaveSync({ audit, filePath, dirty: true });
     setAudit(migrate(r.audit)); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
     say('Earlier version restored');
   };
   const openLastSaved = async () => {
     if (!filePath) return;
-    if (!window.confirm('Open the last saved file and set the recovered changes aside? They stay in File › Recover.')) return;
+    if (!(await ask('Open the last saved file and set the recovered changes aside? They stay in File › Recover.', { ok: 'Open saved file' }))) return;
     const r = await api.openFile(filePath);
     if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
   };
   const open = async () => {
-    if (dirty && !window.confirm('This audit has unsaved changes. Open another audit anyway? (Your changes stay in File › Recover.)')) return;
+    if (dirty && !(await ask('This audit has unsaved changes. Open another audit anyway? Your changes stay in File › Recover.', { ok: 'Open another' }))) return;
     const r = await api.openFile();
     if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
   };
-  const newBlank = () => {
-    if (dirty && !window.confirm('This audit has unsaved changes. Start a new audit anyway? (Your changes stay in File › Recover.)')) return;
+  const newBlank = async () => {
+    if (dirty && !(await ask('This audit has unsaved changes. Start a new audit anyway? Your changes stay in File › Recover.', { ok: 'Start new audit' }))) return;
     setAudit(blankAudit(settings)); setFilePath(null); setDirty(false); setCurrent(null); setSec('s1'); setOpenSec('s1'); setBackstage(null);
     if (settings.refPrefix) { const s = { ...settings, nextRefNo: settings.nextRefNo + 1 }; setSettings(s); api.writeSettings(s); }
   };
-  const newSample = () => {
-    if (dirty && !window.confirm('This audit has unsaved changes. Load the sample anyway? (Your changes stay in File › Recover.)')) return;
+  const newSample = async () => {
+    if (dirty && !(await ask('This audit has unsaved changes. Load the sample anyway? Your changes stay in File › Recover.', { ok: 'Load sample' }))) return;
     setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
   const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Audit Management Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
@@ -173,9 +174,9 @@ export function App() {
     if (j < 0 || j >= view.length) return;
     update((a) => { const ks = [...(a.keyObservations ?? [])]; [ks[curIdx], ks[j]] = [ks[j], ks[curIdx]]; return { ...a, keyObservations: ks }; });
   };
-  const deleteCurrent = () => {
+  const deleteCurrent = async () => {
     if (curIdx < 0) return;
-    if (!window.confirm(`Delete finding ${curIdx + 1}: ${cur.title || 'untitled'}? It is removed from the report.`)) return;
+    if (!(await ask(`Delete finding ${curIdx + 1}: ${cur.title || 'untitled'}? It is removed from the report.`, { ok: 'Delete', danger: true }))) return;
     update((a) => ({ ...a, keyObservations: (a.keyObservations ?? []).filter((k) => k.id !== current), findings: a.findings.filter((f) => f.id !== current) }));
   };
   const openFinding = (id: string) => { setCurrent(id); setSec('s5'); setOpenSec('s5'); };
@@ -434,6 +435,7 @@ export function App() {
 
       {toast && <div className="toast" role="status">{toast}</div>}
       <style>{printPageCss(audit, settings.footerText || 'SDA Church CUC Audit Service')}</style>
+      <ConfirmHost />
       <div className="print-only"><Report audit={audit} /></div>
     </div>
   );
@@ -581,7 +583,7 @@ function Updates({ settings, version, upd, onSaveSettings }: { settings: Setting
         <div className="row">
           {upd.state === 'ready' ? (
             <button className="btn primary pill" onClick={async () => {
-              if (!window.confirm('Audit Flow will close, install the update and reopen by itself in about a minute. Your work is saved. Please don’t open Audit Flow again until it reopens.')) return;
+              if (!(await ask('Audit Flow will close, install the update and reopen by itself in about a minute. Your work is saved. Please don’t open Audit Flow again until it reopens.', { ok: 'Restart now' }))) return;
               api.writeAutosaveSync({ ...(window as unknown as { __afLatest?: object }).__afLatest });
               api.installUpdate();
             }}><Icon name="update" size={18} color="#fff" />Restart to finish</button>

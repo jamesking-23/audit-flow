@@ -6,6 +6,7 @@ import {
   TRUST_FUNDS, trustSummary, localFunds, fmtUGX, parseAmount, newTrustTable, thisYear, clean,
 } from '../model';
 import { EditableTable, Field, Text, Area, Section } from './ui';
+import { ask } from './confirm';
 
 type Upd = (fn: (a: Audit) => Audit) => void;
 
@@ -111,8 +112,8 @@ export function TrustEditor({ audit, update }: { audit: Audit; update: Upd }) {
     const last = Number(ts[ts.length - 1]?.year);
     return [...ts, newTrustTable(Number.isFinite(last) && last > 0 ? String(last - 1) : thisYear())];
   });
-  const removeTable = (t: TrustTable) => {
-    if (t.rows.length && !window.confirm(`Delete the ${clean(t.year) || 'untitled'} table and its ${t.rows.length} row${t.rows.length > 1 ? 's' : ''}?`)) return;
+  const removeTable = async (t: TrustTable) => {
+    if (t.rows.length && !(await ask(`Delete the ${clean(t.year) || 'untitled'} table and its ${t.rows.length} row${t.rows.length > 1 ? 's' : ''}?`, { ok: 'Delete table', danger: true }))) return;
     setTables((ts) => ts.filter((x) => x.id !== t.id));
   };
   return (

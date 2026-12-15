@@ -62,6 +62,9 @@ async function readJSON<T>(file: string, fallback: T): Promise<T> {
   try { return JSON.parse(await fs.readFile(file, 'utf8')) as T; } catch { return fallback; }
 }
 
+/** Give keyboard focus back to the page (after native dialogs). */
+function refocus() { setTimeout(() => { if (win && !win.isDestroyed()) { win.focus(); win.webContents.focus(); } }, 0); }
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
@@ -75,6 +78,9 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', () => { win?.maximize(); win?.show(); });
+  // Windows: after a native dialog the page can be left unable to take keyboard focus (no cursor in
+  // clicked boxes). Hand focus back to the page whenever the window gets it.
+  win.on('focus', () => { if (win && !win.isDestroyed()) win.webContents.focus(); });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   // Closing with unsaved changes: offer to save. The autosave is kept either way, so work can be recovered.
   win.on('close', (e) => {
@@ -85,6 +91,7 @@ function createWindow() {
       title: 'Audit Flow', message: 'Save changes to this audit before closing?',
       detail: 'If you don’t save, your work is still kept by Audit Flow and offered next time you open it.',
     });
+    refocus();
     if (choice === 0) win!.webContents.send('app:save-and-close');
     else if (choice === 1) { closingConfirmed = true; win!.close(); }
   });
@@ -98,6 +105,7 @@ ipcMain.handle('file:open', async (_e, filePath?: string) => {
   let target = filePath;
   if (!target) {
     const r = await dialog.showOpenDialog(win!, { filters: FILTERS, properties: ['openFile'] });
+    refocus();
     if (r.canceled || !r.filePaths[0]) return null;
     target = r.filePaths[0];
   }
@@ -110,6 +118,7 @@ ipcMain.handle('file:save', async (_e, args: { data: unknown; path?: string; sug
   let target = args.path;
   if (!target) {
     const r = await dialog.showSaveDialog(win!, { filters: FILTERS, defaultPath: args.suggestedName || 'Audit.auditflow' });
+    refocus();
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
@@ -173,6 +182,7 @@ ipcMain.handle('settings:write', async (_e, s: { autoUpdate?: boolean }) => {
 // ---------- Output ----------
 ipcMain.handle('export:pdf', async (_e, suggestedName: string, info?: { author?: string; title?: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    refocus();
   if (r.canceled || !r.filePath) return null;
   // Page margins come from the report's print style (20 mm top and bottom on every page).
   // The margins are painted in the window's background colour, so make it white while exporting.
@@ -199,6 +209,7 @@ ipcMain.handle('export:pdf', async (_e, suggestedName: string, info?: { author?:
 
 ipcMain.handle('export:bytes', async (_e, args: { bytes: ArrayBuffer; suggestedName: string; ext: string; label: string }) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: args.suggestedName, filters: [{ name: args.label, extensions: [args.ext] }] });
+    refocus();
   if (r.canceled || !r.filePath) return null;
   await fs.writeFile(r.filePath, Buffer.from(args.bytes));
   shell.openPath(r.filePath);
