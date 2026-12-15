@@ -1,8 +1,11 @@
 // Shared form controls, the editable table and the "Paste from Excel" dialog.
 import { ask } from './confirm';
-import { useState, type ReactNode, type ClipboardEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type ClipboardEvent } from 'react';
 import { Icon } from './Icon';
-import { fmtUGX, parseAmount, numericCols, gridTotals, totalLabelCol, type Grid } from '../model';
+import {
+  fmtUGX, parseAmount, numericCols, gridTotals, totalLabelCol, evalCells, evalGrid, userTotals, isFormula, cellRef, colName,
+  gridInsertRow, gridDeleteRows, gridInsertCol, gridDeleteCols, type Grid,
+} from '../model';
 
 export function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
@@ -153,7 +156,7 @@ export function EditableTable<T extends Record<string, unknown>>({
   // Copy the table as shown (with its headings) so it can be pasted into Excel, edited, and pasted back.
   const copy = async () => {
     const ok = custom
-      ? await copyTable(custom.headers, custom.rows.map((r) => r.map((c) => { const n = parseAmount(c); return n !== null && /^[\d,.()\s-]+$/.test(c) ? n : c; })))
+      ? await copyTable(custom.headers, evalGrid(custom).rows.map((r) => r.map((c) => { const n = parseAmount(c); return n !== null && /^[\d,.()\s-]+$/.test(c) ? n : c; })))
       : await copyTable(cols.map((c) => c.label), rows.map((r) => cols.map((c) => (c.kind === 'amount' ? (r[c.key] as number | null) : String(r[c.key] ?? '')))));
     setCopied(ok ? 'ok' : 'fail');
     window.setTimeout(() => setCopied(''), 2500);
@@ -195,9 +198,17 @@ export function EditableTable<T extends Record<string, unknown>>({
             <button className="btn ghost" onClick={() => onCustom?.({ ...custom, rows: [...custom.rows, custom.headers.map(() => '')] })}><Icon name="rowAdd" size={16} />Add row</button>
             <button className="btn ghost" onClick={() => onCustom?.({ headers: [...custom.headers, `Column ${custom.headers.length + 1}`], rows: custom.rows.map((r) => [...r, '']) })}><Icon name="table" size={16} />Add column</button>
             <div className="grow" />
-            <button className="btn ghost" onClick={async () => { if (await ask('Go back to the standard columns? The pasted table will be removed.', { ok: 'Use standard columns' })) onCustom?.(null); }}>Standard columns</button>
+            <button className="btn ghost" onClick={async () => { if (await ask('Go back to the standard table? This spreadsheet version is removed and the standard table, as it was, comes back.', { ok: 'Use standard table' })) onCustom?.(null); }}>Standard table</button>
           </>
-        ) : !fixedRows && <button className="btn ghost" onClick={() => onChange([...rows, blank()])}><Icon name="rowAdd" size={16} />Add row</button>}
+        ) : (
+          <>
+            {!fixedRows && <button className="btn ghost" onClick={() => onChange([...rows, blank()])}><Icon name="rowAdd" size={16} />Add row</button>}
+            {onCustom && <button className="btn ghost" title="Turn this table into a small spreadsheet: add or remove rows and columns, Σ Sum, formulas" onClick={() => onCustom({
+              headers: cols.map((c) => c.label),
+              rows: rows.map((r) => cols.map((c) => (c.kind === 'amount' ? fmtUGX(r[c.key] as number | null) : String(r[c.key] ?? '')))),
+            })}><Icon name="table" size={16} />Edit as spreadsheet</button>}
+          </>
+        )}
       </div>
       {custom ? <GridEditor grid={custom} onChange={(g) => onCustom?.(g)} totals={totals} /> : (
         <div className="table-scroll">
@@ -228,47 +239,147 @@ export function EditableTable<T extends Record<string, unknown>>({
           </table>
         </div>
       )}
-      <div className="muted small">{custom ? `Pasted table: ${custom.headers.length} columns × ${custom.rows.length} rows, printed exactly as pasted.` : 'Tip: copy any table in Excel, click on this table and press Ctrl + V.'}</div>
+      <div className="muted small">{custom ? `Spreadsheet: ${custom.headers.length} columns × ${custom.rows.length} rows, printed as shown.` : 'Tip: copy any table in Excel, click on this table and press Ctrl + V.'}</div>
       {paste && <PasteDialog onCancel={() => setPaste(false)} onApply={apply} expected={cols.map((c) => c.label)} />}
     </div>
   );
 }
 
-/** Editor for a pasted (free-form) table: editable headings and cells, any size. */
+type Sel = { r0: number; c0: number; r1: number; c1: number };
+const norm = (s: Sel) => ({ r0: Math.min(s.r0, s.r1), r1: Math.max(s.r0, s.r1), c0: Math.min(s.c0, s.c1), c1: Math.max(s.c0, s.c1) });
+
+/** A cell of the spreadsheet: shows a formula's result, and the formula itself while being edited. */
+function SheetCell({ raw, shown, num, onChange, label }: { raw: string; shown: string; num: boolean; onChange: (v: string) => void; label: string }) {
+  const [editing, setEditing] = useState(false);
+  const f = isFormula(raw);
+  return (
+    <input className={`cell ${num ? 'num' : ''} ${f && !editing ? 'formula' : ''} ${shown.startsWith('#') && f ? 'err' : ''}`}
+      aria-label={label} value={editing || !f ? raw : shown}
+      onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+  );
+}
+
+/** Mini spreadsheet for a free-form table: lettered columns and numbered rows, select cells by clicking
+ *  or dragging (Shift+click extends), insert and delete rows and columns, and Sum the selected cells into a
+ *  cell of your choice. Any cell starting with = is a formula, e.g. =SUM(B1:B5) or =B2-C2. */
 function GridEditor({ grid, onChange, totals }: { grid: Grid; onChange: (g: Grid) => void; totals?: boolean }) {
+  const [sel, setSel] = useState<Sel | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+  const drag = useRef(false);
+  useEffect(() => { const up = () => { drag.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
+  useEffect(() => { if (!pick) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPick(null); setMsg(''); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [pick]);
+  const vals = evalCells(grid);
+  const shownGrid = evalGrid(grid);
   const num = numericCols(grid);
   const tot = gridTotals(grid);
+  const auto = totals && !userTotals(grid) && tot.some((t) => t !== null);
+  const s = sel ? norm(sel) : null;
+  const inSel = (r: number, c: number) => !!s && r >= s.r0 && r <= s.r1 && c >= s.c0 && c <= s.c1;
   const setCell = (r: number, c: number, v: string) => onChange({ ...grid, rows: grid.rows.map((row, i) => (i === r ? row.map((x, j) => (j === c ? v : x)) : row)) });
   const setHead = (c: number, v: string) => onChange({ ...grid, headers: grid.headers.map((h, j) => (j === c ? v : h)) });
-  const delCol = (c: number) => { if (grid.headers.length > 1) onChange({ headers: grid.headers.filter((_, j) => j !== c), rows: grid.rows.map((r) => r.filter((_, j) => j !== c)) }); };
+  const rangeText = (x: ReturnType<typeof norm>) => (x.r0 === x.r1 && x.c0 === x.c1 ? cellRef(x.r0, x.c0) : `${cellRef(x.r0, x.c0)}:${cellRef(x.r1, x.c1)}`);
+  const say = (t: string) => { setMsg(t); window.setTimeout(() => setMsg((m) => (m === t ? '' : m)), 4000); };
+
+  const down = (r: number, c: number, e: React.MouseEvent) => {
+    if (pick) {
+      e.preventDefault();
+      setCell(r, c, `=SUM(${pick})`);
+      setSel({ r0: r, c0: c, r1: r, c1: c }); setPick(null);
+      say(`${cellRef(r, c)} now adds up ${pick}.`);
+      return;
+    }
+    if (e.shiftKey && sel) { e.preventDefault(); setSel({ ...sel, r1: r, c1: c }); return; }
+    drag.current = true;
+    setSel({ r0: r, c0: c, r1: r, c1: c });
+  };
+  const enter = (r: number, c: number) => { if (drag.current && sel) setSel({ ...sel, r1: r, c1: c }); };
+
+  /** Σ: with several cells selected, the next cell clicked receives their sum. With one cell selected,
+   *  it adds up the figures directly above it (or, if none, to its left), like Excel's AutoSum. */
+  const sum = () => {
+    if (!s) { say('Select the cells to add up first.'); return; }
+    if (s.r0 !== s.r1 || s.c0 !== s.c1) { setPick(rangeText(s)); setMsg(`Now click the cell where the sum of ${rangeText(s)} should go. Esc cancels.`); return; }
+    const { r0: r, c0: c } = s;
+    const isN = (rr: number, cc: number) => typeof vals[rr]?.[cc] === 'number';
+    let top = r - 1; while (top >= 0 && !isN(top, c) && (grid.rows[top][c] ?? '').trim() === '') top--;
+    let start = top; while (start - 1 >= 0 && isN(start - 1, c)) start--;
+    if (top >= 0 && isN(top, c)) { setCell(r, c, `=SUM(${cellRef(start, c)}:${cellRef(top, c)})`); say(`${cellRef(r, c)} adds up ${cellRef(start, c)}:${cellRef(top, c)}.`); return; }
+    let right = c - 1; while (right >= 0 && !isN(r, right)) right--;
+    let left = right; while (left - 1 >= 0 && isN(r, left - 1)) left--;
+    if (right >= 0) { setCell(r, c, `=SUM(${cellRef(r, left)}:${cellRef(r, right)})`); say(`${cellRef(r, c)} adds up ${cellRef(r, left)}:${cellRef(r, right)}.`); return; }
+    say('No figures above or to the left to add up. Select the cells to add, then click Σ Sum.');
+  };
+  const rowAt = (below: boolean) => (s ? (below ? s.r1 + 1 : s.r0) : grid.rows.length);
+  const colAt = (right: boolean) => (s ? (right ? s.c1 + 1 : s.c0) : grid.headers.length);
+  const insRow = (below: boolean) => { const at = rowAt(below); onChange(gridInsertRow(grid, at)); setSel({ r0: at, c0: s?.c0 ?? 0, r1: at, c1: s?.c0 ?? 0 }); };
+  const insCol = (right: boolean) => { const at = colAt(right); onChange(gridInsertCol(grid, at, `Column ${colName(at)}`)); setSel({ r0: s?.r0 ?? 0, c0: at, r1: s?.r0 ?? 0, c1: at }); };
+  const delRows = () => { if (!s) return say('Select a cell in the rows to delete.'); onChange(gridDeleteRows(grid, s.r0, s.r1)); setSel(null); };
+  const delCols = () => { if (!s) return say('Select a cell in the columns to delete.'); if (s.c1 - s.c0 + 1 >= grid.headers.length) return say('A table needs at least one column.'); onChange(gridDeleteCols(grid, s.c0, s.c1)); setSel(null); };
+  const clear = () => { if (!s) return; onChange({ ...grid, rows: grid.rows.map((row, r) => row.map((v, c) => (inSel(r, c) ? '' : v))) }); };
+  const selCount = s ? (s.r1 - s.r0 + 1) * (s.c1 - s.c0 + 1) : 0;
+  const selSum = s ? grid.rows.flatMap((row, r) => row.map((_, c) => (inSel(r, c) && typeof vals[r][c] === 'number' ? (vals[r][c] as number) : 0))).reduce((a, b) => a + b, 0) : 0;
+  const one = s && selCount === 1 ? grid.rows[s.r0]?.[s.c0] ?? '' : null;
+
   return (
-    <div className="table-scroll">
-      <table className="edit-table grid-table">
-        <thead>
-          <tr>
-            {grid.headers.map((h, c) => (
-              <th key={c} className={num[c] ? 'num' : ''}>
-                <div className="head-cell">
-                  <input className="cell head" aria-label={`Column ${c + 1} heading`} value={h} onChange={(e) => setHead(c, e.target.value)} />
-                  {grid.headers.length > 1 && <button className="icon-btn" aria-label={`Remove column ${c + 1}`} onClick={() => delCol(c)}><Icon name="close" size={12} /></button>}
-                </div>
-              </th>
-            ))}
-            <th style={{ width: 36 }} aria-label="Remove" />
-          </tr>
-        </thead>
-        <tbody>
-          {grid.rows.map((row, r) => (
-            <tr key={r}>
-              {row.map((v, c) => <td key={c}><input className={`cell ${num[c] ? 'num' : ''}`} value={v} onChange={(e) => setCell(r, c, e.target.value)} /></td>)}
-              <td><button className="icon-btn" aria-label="Remove row" onClick={() => onChange({ ...grid, rows: grid.rows.filter((_, i) => i !== r) })}><Icon name="close" size={14} /></button></td>
+    <div className="sheet">
+      <div className="sheet-tools" role="toolbar" aria-label="Table tools">
+        <button className="btn sm ghost" onClick={() => insRow(false)}>Row above</button>
+        <button className="btn sm ghost" onClick={() => insRow(true)}>Row below</button>
+        <button className="btn sm ghost" onClick={delRows} disabled={!s}>Delete row{s && s.r1 > s.r0 ? 's' : ''}</button>
+        <span className="sheet-sep" />
+        <button className="btn sm ghost" onClick={() => insCol(false)}>Column left</button>
+        <button className="btn sm ghost" onClick={() => insCol(true)}>Column right</button>
+        <button className="btn sm ghost" onClick={delCols} disabled={!s}>Delete column{s && s.c1 > s.c0 ? 's' : ''}</button>
+        <span className="sheet-sep" />
+        <button className="btn sm ghost" onClick={clear} disabled={!s}>Clear cells</button>
+        <button className={`btn sm ${pick ? 'primary' : ''}`} onClick={pick ? () => { setPick(null); setMsg(''); } : sum} title="Add up the selected cells">Σ Sum{pick ? ' — cancel' : ''}</button>
+      </div>
+      <div className={`sheet-bar ${pick ? 'picking' : ''}`}>
+        {msg ? <span>{msg}</span> : s ? (
+          <span><b>{rangeText(s)}</b>{one !== null ? <> · {isFormula(one) ? <code>{one}</code> : one || 'empty'}</> : <> · {selCount} cells{selSum ? <> · sum {fmtUGX(selSum)}</> : null}</>}</span>
+        ) : <span className="muted">Click a cell to select it; drag or Shift+click to select several. Type = to write a formula, e.g. =SUM(B1:B5) or =B2-C2.</span>}
+      </div>
+      <div className="table-scroll">
+        <table className={`edit-table grid-table sheet-table ${pick ? 'picking' : ''}`}>
+          <thead>
+            <tr className="sheet-letters">
+              <th className="sheet-corner" />
+              {grid.headers.map((_, c) => (
+                <th key={c} className={s && c >= s.c0 && c <= s.c1 ? 'on' : ''}
+                  onMouseDown={(e) => { e.preventDefault(); setSel({ r0: 0, c0: c, r1: Math.max(0, grid.rows.length - 1), c1: e.shiftKey && sel ? sel.c0 : c }); }}>{colName(c)}</th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-        {totals && tot.some((t) => t !== null) && (
-          <tfoot><tr>{tot.map((t, c) => <td key={c} className={t !== null ? 'num' : ''}><b>{t !== null ? fmtUGX(t) : c === totalLabelCol(grid) ? 'TOTAL' : ''}</b></td>)}<td /></tr></tfoot>
-        )}
-      </table>
+            <tr>
+              <th className="sheet-num" />
+              {grid.headers.map((h, c) => (
+                <th key={c} className={num[c] ? 'num' : ''}>
+                  <input className="cell head" aria-label={`Column ${colName(c)} heading`} value={h} onChange={(e) => setHead(c, e.target.value)} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grid.rows.map((row, r) => (
+              <tr key={r}>
+                <th className={`sheet-num ${s && r >= s.r0 && r <= s.r1 ? 'on' : ''}`}
+                  onMouseDown={(e) => { e.preventDefault(); setSel({ r0: e.shiftKey && sel ? sel.r0 : r, c0: 0, r1: r, c1: grid.headers.length - 1 }); }}>{r + 1}</th>
+                {row.map((v, c) => (
+                  <td key={c} className={inSel(r, c) ? 'sel' : ''} onMouseDown={(e) => down(r, c, e)} onMouseEnter={() => enter(r, c)}>
+                    <SheetCell raw={v} shown={shownGrid.rows[r][c]} num={num[c]} onChange={(x) => setCell(r, c, x)} label={`Cell ${cellRef(r, c)}`} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {auto && (
+            <tfoot><tr><th className="sheet-num" />{tot.map((t, c) => <td key={c} className={t !== null ? 'num' : ''}><b>{t !== null ? fmtUGX(t) : c === totalLabelCol(grid) ? 'TOTAL' : ''}</b></td>)}</tr></tfoot>
+          )}
+        </table>
+      </div>
+      {totals && <div className="muted small">{auto ? 'A total row is added automatically. Add your own Total row or a Σ Sum to control totals yourself.' : 'Totals are yours: the automatic total row is off because the table has its own total or formula.'}</div>}
     </div>
   );
 }

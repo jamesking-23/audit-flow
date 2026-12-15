@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isDesktop, type UpdateStatus, type RecoveryItem } from './api';
 import { blankAudit, sectionStatus, findBrackets, clean, DEFAULT_SETTINGS, findingsView, patchFinding, newKeyObservation, migrate, isOn, type Audit, type Settings, type Finding, type SectionKey } from './model';
 import { sampleAudit } from './data/sample';
-import { RATINGS, DUE_BY_RATING, type Rating } from './data/library';
 import { KEY_OBSERVATIONS, KEY_DETAILS } from './data/keyObservations';
 import { Icon } from './components/Icon';
 import { Report } from './components/Report';
@@ -225,12 +224,6 @@ export function App() {
     ],
     [
       { name: 'Compose', btns: [{ icon: 'new', label: 'New issue', run: () => addObservation() }, { icon: 'book', label: 'Library', run: () => setLibrary(true) }] },
-      { name: 'Rating', btns: RATINGS.map((r) => ({
-        icon: { CRITICAL: 'crit', SIGNIFICANT: 'sig', MODERATE: 'mod', MINOR: 'adv' }[r.id],
-        label: r.short.replace('Minor / ', ''), color: r.id === 'CRITICAL' ? '#8A1C1C' : r.id === 'SIGNIFICANT' ? '#9A4A0A' : undefined,
-        on: cur?.rating === r.id, disabled: curIdx < 0,
-        run: () => patchCurrent({ rating: r.id as Rating, due: DUE_BY_RATING[r.id as Rating] }),
-      })) },
       { name: 'Extras', btns: [
         { icon: 'clip', label: 'Evidence', on: cur?.showEvidence, disabled: curIdx < 0, run: () => { patchCurrent({ showEvidence: !cur?.showEvidence }); setSec('s5'); } },
         { icon: 'chat', label: 'Response', on: cur?.showResponse, disabled: curIdx < 0, run: () => { patchCurrent({ showResponse: !cur?.showResponse }); setSec('s5'); } },
@@ -406,8 +399,7 @@ export function App() {
             <div className="modal-body lib">
               {KEY_OBSERVATIONS.map((o) => (
                 <button key={o.title} className="lib-item" onClick={() => { addObservation(o.title); setLibrary(false); }}>
-                  <span className={`dot r-${KEY_DETAILS[o.title].rating.toLowerCase()}`} />
-                  <span className="grow"><b>{o.title}</b><span className="muted small block">{KEY_DETAILS[o.title].area} · {RATINGS.find((r) => r.id === KEY_DETAILS[o.title].rating)?.short}</span></span>
+                  <span className="grow"><b>{o.title}</b><span className="muted small block">{KEY_DETAILS[o.title].area}</span></span>
                   <span className="btn sm">Insert</span>
                 </button>
               ))}

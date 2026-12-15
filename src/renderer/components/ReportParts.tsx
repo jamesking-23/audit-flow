@@ -142,6 +142,9 @@ export function TrustEditor({ audit, update }: { audit: Audit; update: Upd }) {
               onChange={(r) => patch(t.id, { rows: r.map((x) => ({ fund: x.fund, collections: amount(x.collections), remittances: amount(x.remittances) })) })}
               blank={() => ({ fund: '', collections: null, remittances: null })}
               pasteLabel="Paste from Excel"
+              custom={t.grid}
+              onCustom={(g) => patch(t.id, { grid: g ?? undefined })}
+              totals
               footer={<tr><td className="r-bold">Total {clean(t.year)}</td><td className="num">{fmtUGX(tc)}</td><td className="num">{fmtUGX(tr)}</td><td /></tr>}
             />
             {i === tables.length - 1 && <button className="btn add-table" onClick={addTable}>+ Add table</button>}

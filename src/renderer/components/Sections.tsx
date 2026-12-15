@@ -73,7 +73,7 @@ export function Section2({ audit, update, openFinding, part }: { audit: Audit; u
   const counts = ratingCounts(audit);
   if (part === 'findings') return (
     <Section kicker="Findings" title="Audit findings">
-      <Include audit={audit} update={update} keys={['findings', 'ratingInFindings', 'lossSummary']} />
+      <Include audit={audit} update={update} keys={['findings', 'lossSummary']} />
       <p className="muted">Choose each issue and its condition, cause, risk and action from the dropdowns. Each finding prints under its heading (Church Board Minutes, Financial Reports, Internal Controls…) in the landscape findings table. Open a finding to adjust its wording, heading, amount or evidence.</p>
       <KeyObservationsEditor audit={audit} update={update} openFinding={openFinding} />
     </Section>

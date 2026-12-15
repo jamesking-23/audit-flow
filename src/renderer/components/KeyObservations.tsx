@@ -28,7 +28,7 @@ export function KeyObservationsEditor({ audit, update, openFinding }: { audit: A
   return (
     <div className="kobs">
       {list.length === 0 && (
-        <p className="muted">Enter each issue once. Its detailed wording, heading, rating, owner and deadline fill in automatically (see Finding detail).</p>
+        <p className="muted">Enter each issue once. Its detailed wording and report heading fill in automatically (see Finding detail).</p>
       )}
       {list.map((k, i) => (
         <div key={k.id} className="card kob">

@@ -52,7 +52,6 @@ export const SECTION_LIST = [
   { key: 'controls', label: 'Internal controls checklist', group: 'Checklists' },
   { key: 'compliance', label: 'Statutory and SDA compliance checklist', group: 'Checklists' },
   { key: 'findings', label: 'Detailed audit findings (landscape)', group: 'Findings' },
-  { key: 'ratingInFindings', label: 'Risk rating shown on each finding', group: 'Findings' },
   { key: 'trust', label: 'Policy compliance: trust funds schedule', group: 'Findings' },
   { key: 'clarification', label: 'Clarification of financial irregularities', group: 'Findings' },
   { key: 'lossSummary', label: 'Summary of financial loss', group: 'Findings' },
@@ -66,14 +65,14 @@ export type SectionKey = (typeof SECTION_LIST)[number]['key'];
 /** Defaults follow the CUC internal audit report (Masanafu). */
 export const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
   title: true, addressee: true, engagement: false, scope: false, tithe: false,
-  controls: false, compliance: false, findings: true, ratingInFindings: false, trust: true, clarification: true,
+  controls: false, compliance: false, findings: true, trust: true, clarification: true,
   lossSummary: false, closing: true, signoff: true, signatures: false, distribution: false, verse: false,
 };
 export const isOn = (a: Audit, k: SectionKey) => (a.sections?.[k] ?? DEFAULT_SECTIONS[k]);
 
 export interface TrustRow { fund: string; collections: number | null; remittances: number | null }
 /** One trust funds table; its year is the table title. */
-export interface TrustTable { id: string; year: string; rows: TrustRow[] }
+export interface TrustTable { id: string; year: string; rows: TrustRow[]; /** Spreadsheet version of the table, when the auditor edits it freely. */ grid?: Grid }
 export const thisYear = () => String(new Date().getFullYear());
 export const newTrustTable = (year = thisYear()): TrustTable => ({ id: `tt${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, year, rows: [] });
 export interface Clarification {
@@ -294,7 +293,8 @@ const NOT_MONEY = /\b(code|no\.?|number|num|#|ref|id|year|yr|date|qty|quantity|c
 const MONEY = /(ugx|shs|amount|amt|total|actual|budget|variance|collected|remitted|balance|value|cost|price|income|expenditure|paid|received|tithe|offering)/i;
 
 /** Columns that hold money: every filled cell is a number, and the heading or the figures look like amounts. */
-export function numericCols(g: Grid): boolean[] {
+export function numericCols(g0: Grid): boolean[] {
+  const g = evalGrid(g0);
   return g.headers.map((h, c) => {
     const vals = g.rows.map((r) => (r[c] ?? '').trim()).filter(Boolean);
     if (!vals.length || !vals.every(isNum)) return false;
@@ -304,10 +304,188 @@ export function numericCols(g: Grid): boolean[] {
   });
 }
 
-/** Column totals (null for columns that are not money). */
-export function gridTotals(g: Grid): (number | null)[] {
+/* ---------- Spreadsheet formulas in tables ----------
+   Cells that start with "=" are formulas. Columns are lettered A, B, C… and body rows numbered 1, 2, 3…
+   (the heading row is not numbered). Supported: numbers, cell references (B3), ranges (B1:B5),
+   + - * / and brackets, and SUM, AVERAGE, MIN, MAX, COUNT. */
+
+export const isFormula = (v: string) => /^\s*=/.test(v ?? '');
+export const colName = (c: number): string => (c < 26 ? String.fromCharCode(65 + c) : colName(Math.floor(c / 26) - 1) + String.fromCharCode(65 + (c % 26)));
+const colIndex = (s: string) => s.toUpperCase().split('').reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+export const cellRef = (r: number, c: number) => `${colName(c)}${r + 1}`;
+const REF = /\$?([A-Za-z]{1,3})\$?(\d+)/;
+
+class FormulaError extends Error {}
+
+/** Evaluates every formula in a grid. Returns the value of each cell: a number, text, or an error such as #REF!. */
+export function evalCells(g: Grid): (number | string | null)[][] {
+  const memo = new Map<string, number | string | null>();
+  const visiting = new Set<string>();
+  const raw = (r: number, c: number) => g.rows[r]?.[c] ?? '';
+  const valueAt = (r: number, c: number): number | string | null => {
+    const k = `${r},${c}`;
+    if (memo.has(k)) return memo.get(k)!;
+    const v = raw(r, c);
+    let out: number | string | null;
+    if (!isFormula(v)) out = v.trim() === '' ? null : (isNum(v) ? parseAmount(v) : v);
+    else if (visiting.has(k)) out = '#CYCLE!';
+    else {
+      visiting.add(k);
+      try { out = evalFormula(v.trim().slice(1)); } catch (e) { out = e instanceof FormulaError ? e.message : '#ERR!'; }
+      visiting.delete(k);
+    }
+    memo.set(k, out);
+    return out;
+  };
+  const numAt = (r: number, c: number): number => {
+    if (r < 0 || c < 0 || r >= g.rows.length || c >= g.headers.length) throw new FormulaError('#REF!');
+    const v = valueAt(r, c);
+    if (typeof v === 'string' && v.startsWith('#')) throw new FormulaError(v);
+    return typeof v === 'number' ? v : 0;
+  };
+  const evalFormula = (src: string): number => {
+    const toks = src.toUpperCase().match(/\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|[A-Z]+(?=\s*\()|#REF!|\d[\d,]*(?:\.\d+)?|[-+*/(),]|\S/g) ?? [];
+    let i = 0;
+    const peek = () => toks[i];
+    const take = (t?: string) => { const x = toks[i++]; if (t && x !== t) throw new FormulaError('#ERR!'); return x; };
+    const range = (t: string): number[] => {
+      const [a, b = a] = t.split(':');
+      const ma = a.match(REF)!, mb = b.match(REF)!;
+      const r0 = Math.min(+ma[2], +mb[2]) - 1, r1 = Math.max(+ma[2], +mb[2]) - 1;
+      const c0 = Math.min(colIndex(ma[1]), colIndex(mb[1])), c1 = Math.max(colIndex(ma[1]), colIndex(mb[1]));
+      const out: number[] = [];
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        if (r >= g.rows.length || c >= g.headers.length) throw new FormulaError('#REF!');
+        const v = valueAt(r, c);
+        if (typeof v === 'string' && v.startsWith('#')) throw new FormulaError(v);
+        if (typeof v === 'number') out.push(v);
+      }
+      return out;
+    };
+    const factor = (): number => {
+      const t = take();
+      if (t === undefined) throw new FormulaError('#ERR!');
+      if (t === '-') return -factor();
+      if (t === '+') return factor();
+      if (t === '(') { const v = expr(); take(')'); return v; }
+      if (t === '#REF!') throw new FormulaError('#REF!');
+      if (/^\d/.test(t)) return Number(t.replace(/,/g, ''));
+      if (/^\$?[A-Z]{1,3}\$?\d+$/.test(t)) { const m = t.match(REF)!; return numAt(+m[2] - 1, colIndex(m[1])); }
+      if (/^[A-Z]+$/.test(t)) {
+        take('(');
+        const vals: number[] = [];
+        while (peek() !== ')') {
+          if (peek() === undefined) throw new FormulaError('#ERR!');
+          if (/^\$?[A-Z]{1,3}\$?\d+:/.test(peek()!)) vals.push(...range(take()!));
+          else vals.push(expr());
+          if (peek() === ',') take(',');
+        }
+        take(')');
+        switch (t) {
+          case 'SUM': return vals.reduce((a, b) => a + b, 0);
+          case 'AVERAGE': case 'AVG': return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+          case 'MIN': return vals.length ? Math.min(...vals) : 0;
+          case 'MAX': return vals.length ? Math.max(...vals) : 0;
+          case 'COUNT': return vals.length;
+          default: throw new FormulaError('#NAME?');
+        }
+      }
+      throw new FormulaError('#ERR!');
+    };
+    const term = (): number => {
+      let v = factor();
+      while (peek() === '*' || peek() === '/') {
+        const op = take(); const w = factor();
+        if (op === '/' && w === 0) throw new FormulaError('#DIV/0!');
+        v = op === '*' ? v * w : v / w;
+      }
+      return v;
+    };
+    const expr = (): number => {
+      let v = term();
+      while (peek() === '+' || peek() === '-') { const op = take(); const w = term(); v = op === '+' ? v + w : v - w; }
+      return v;
+    };
+    const v = expr();
+    if (i < toks.length) throw new FormulaError('#ERR!');
+    return Math.round(v * 100) / 100;
+  };
+  return g.rows.map((row, r) => row.map((_, c) => valueAt(r, c)));
+}
+
+/** The grid with every formula replaced by its result (amounts with separators), for printing and copying. */
+export function evalGrid(g: Grid): Grid {
+  if (!g.rows.some((r) => r.some(isFormula))) return g;
+  const vals = evalCells(g);
+  return { headers: g.headers, rows: g.rows.map((row, r) => row.map((v, c) => {
+    if (!isFormula(v)) return v;
+    const x = vals[r][c];
+    return typeof x === 'number' ? fmtUGX(x) : String(x ?? '');
+  })) };
+}
+
+/** True when the auditor has made their own totals (a formula or a row labelled Total), so no automatic total row is added. */
+export const userTotals = (g: Grid) => g.rows.some((r) => r.some(isFormula) || /^\s*(grand\s+|sub\s*-?\s*)?totals?\b/i.test(r.find((x) => x.trim()) ?? ''));
+
+/** Rewrites cell references in a formula after a row or column is inserted (delta 1) or deleted (delta -1) at `at`. */
+export function shiftRefs(f: string, axis: 'row' | 'col', at: number, delta: 1 | -1): string {
+  if (!isFormula(f)) return f;
+  const parse = (ref: string) => { const m = ref.match(/^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/)!; return { d1: m[1], d2: m[3], c: colIndex(m[2]), r: +m[4] - 1 }; };
+  const put = (x: { d1: string; d2: string; c: number; r: number }) => `${x.d1}${colName(x.c)}${x.d2}${x.r + 1}`;
+  const idx = (x: { c: number; r: number }) => (axis === 'row' ? x.r : x.c);
+  const move = (x: { c: number; r: number }, by: number) => { if (axis === 'row') x.r += by; else x.c += by; };
+  const one = (ref: string) => {
+    const x = parse(ref);
+    if (delta === -1 && idx(x) === at) return '#REF!';
+    if (idx(x) >= at) move(x, delta);
+    return put(x);
+  };
+  return f.replace(/(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![A-Za-z(])/g, (m, a, b) => {
+    if (!b) return one(a);
+    // A range shrinks or grows like in Excel; it only breaks when every row/column of it is deleted.
+    const x = parse(a), y = parse(b);
+    const lo = Math.min(idx(x), idx(y)), hi = Math.max(idx(x), idx(y));
+    if (delta === -1 && lo === at && hi === at) return '#REF!';
+    for (const z of [x, y]) {
+      const i = idx(z);
+      if (delta === 1 ? i >= at : i > at) move(z, delta);
+      else if (delta === -1 && i === at && i === hi) move(z, -1);
+    }
+    return `${put(x)}:${put(y)}`;
+  });
+}
+const shiftAll = (g: Grid, axis: 'row' | 'col', at: number, delta: 1 | -1): Grid =>
+  ({ headers: g.headers, rows: g.rows.map((r) => r.map((v) => shiftRefs(v, axis, at, delta))) });
+
+export function gridInsertRow(g: Grid, at: number): Grid {
+  const s = shiftAll(g, 'row', at, 1);
+  return { headers: s.headers, rows: [...s.rows.slice(0, at), s.headers.map(() => ''), ...s.rows.slice(at)] };
+}
+export function gridDeleteRows(g: Grid, from: number, to: number): Grid {
+  let s = g;
+  for (let r = to; r >= from; r--) { s = shiftAll(s, 'row', r, -1); s = { headers: s.headers, rows: s.rows.filter((_, i) => i !== r) }; }
+  return s;
+}
+export function gridInsertCol(g: Grid, at: number, name = 'New column'): Grid {
+  const s = shiftAll(g, 'col', at, 1);
+  return { headers: [...s.headers.slice(0, at), name, ...s.headers.slice(at)], rows: s.rows.map((r) => [...r.slice(0, at), '', ...r.slice(at)]) };
+}
+export function gridDeleteCols(g: Grid, from: number, to: number): Grid {
+  let s = g;
+  for (let c = to; c >= from; c--) {
+    if (s.headers.length <= 1) break;
+    s = shiftAll(s, 'col', c, -1);
+    s = { headers: s.headers.filter((_, i) => i !== c), rows: s.rows.map((r) => r.filter((_, i) => i !== c)) };
+  }
+  return s;
+}
+
+/** Column totals (null for columns that are not money). Formulas count by their result; rows labelled Total are left out. */
+export function gridTotals(g0: Grid): (number | null)[] {
+  const g = evalGrid(g0);
   const num = numericCols(g);
-  return g.headers.map((_, c) => (num[c] ? g.rows.reduce((a, r) => a + (parseAmount(r[c] ?? '') ?? 0), 0) : null));
+  const body = g.rows.filter((r) => !/^\s*(grand\s+|sub\s*-?\s*)?totals?\b/i.test(r.find((x) => x.trim()) ?? ''));
+  return g.headers.map((_, c) => (num[c] ? body.reduce((a, r) => a + (parseAmount(r[c] ?? '') ?? 0), 0) : null));
 }
 
 /** The main amount of a pasted money table: the "Actual" column if there is one, else the last amount column that is not a budget or variance. */
@@ -381,7 +559,6 @@ export function findingsView(a: Audit): FindingView[] {
     const needs: string[] = [];
     if (!t) {
       if (!f.area) needs.push('Audit area');
-      if (!f.rating) needs.push('Risk rating');
     }
     ([['cause', 'Cause', k.causes, opts.causes], ['risk', 'Risk', k.risks, opts.risks], ['action', 'Action required', k.actions, opts.actions]] as const)
       .forEach(([key, label, items, o]) => {
@@ -466,12 +643,20 @@ function trustTablesFrom(old?: (TrustRow & { year?: string })[]): TrustTable[] {
 }
 
 /** Tables that have at least one row. */
-export const filledTrustTables = (a: Audit) => (a.trustTables ?? []).filter((t) => t.rows.length > 0);
+export const filledTrustTables = (a: Audit) => (a.trustTables ?? []).filter((t) => t.rows.length > 0 || (t.grid && t.grid.rows.length > 0));
 
 export function trustSummary(a: Audit) {
   const byYear = filledTrustTables(a).map((t) => {
+    if (t.grid) {
+      // Spreadsheet table: totals come from the columns headed Collect…, Remit… and Outstanding/Balance.
+      const tot = gridTotals(t.grid);
+      const col = (re: RegExp) => { const i = t.grid!.headers.findIndex((h) => re.test(h)); return i >= 0 ? tot[i] ?? 0 : null; };
+      const collections = col(/collect/i) ?? 0, remittances = col(/remit/i) ?? 0;
+      const outstanding = col(/outstand|balance|unremit|not remit/i) ?? collections - remittances;
+      return { year: t.year, rows: [] as (TrustRow & { outstanding: number })[], grid: t.grid, collections, remittances, outstanding };
+    }
     const rs = t.rows.map((r) => ({ ...r, outstanding: (r.collections ?? 0) - (r.remittances ?? 0) }));
-    return { year: t.year, rows: rs, collections: sum(rs.map((r) => r.collections)), remittances: sum(rs.map((r) => r.remittances)), outstanding: rs.reduce((x, r) => x + r.outstanding, 0) };
+    return { year: t.year, rows: rs, grid: undefined as Grid | undefined, collections: sum(rs.map((r) => r.collections)), remittances: sum(rs.map((r) => r.remittances)), outstanding: rs.reduce((x, r) => x + r.outstanding, 0) };
   });
   const rows = byYear.flatMap((y) => y.rows);
   return { byYear, collections: sum(rows.map((r) => r.collections)), remittances: sum(rows.map((r) => r.remittances)), outstanding: rows.reduce((x, r) => x + r.outstanding, 0) };

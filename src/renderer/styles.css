@@ -370,3 +370,18 @@ textarea.input { line-height: 1.45; }
 .confirm-box p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
 .confirm-actions { justify-content: flex-end; gap: 8px; }
 .btn.danger { background: #B3261E; border-color: #B3261E; color: #fff; }
+
+/* Mini spreadsheet */
+.sheet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+.sheet-sep { width: 1px; height: 20px; background: #D5DCE3; margin: 0 4px; }
+.sheet-bar { min-height: 26px; display: flex; align-items: center; padding: 3px 10px; border: 1px solid #D5DCE3; border-radius: 6px; margin-bottom: 6px; font-size: 12.5px; background: #FAFBFC; }
+.sheet-bar.picking { background: #FFF6D6; border-color: #E5C65A; font-weight: 600; }
+.sheet-bar code { font-family: Consolas, monospace; background: #EEF2F6; padding: 1px 5px; border-radius: 4px; }
+.sheet-table th.sheet-num, .sheet-table th.sheet-corner { width: 34px; min-width: 34px; text-align: center; color: #6B7580; font-weight: 600; font-size: 11px; background: #F3F5F7; cursor: pointer; user-select: none; }
+.sheet-letters th { text-align: center; color: #6B7580; font-size: 11px; font-weight: 600; background: #F3F5F7; padding: 2px 0; cursor: pointer; user-select: none; }
+.sheet-letters th.on, .sheet-table th.sheet-num.on { background: #DCE6F2; color: var(--navy); }
+.sheet-table td.sel { background: #E6EEF8; box-shadow: inset 0 0 0 1px #6F93C2; }
+.sheet-table td.sel .cell { background: transparent; }
+.sheet-table.picking td { cursor: crosshair; }
+.sheet-table .cell.formula { color: #1F4E8C; font-weight: 600; }
+.sheet-table .cell.err { color: #B3261E; }

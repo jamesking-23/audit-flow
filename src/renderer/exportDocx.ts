@@ -9,7 +9,7 @@ import type { Audit } from './model';
 import {
   clean, fmtUGX, sum, ratingCounts, keyObsForReport, findingsView, conditionsOf, isOn, groupedFindings,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, trustSummary, filledTrustTables, localFunds, lossItems,
-  periodText, defaultLetter, type Grid, type SectionKey, type FindingView,
+  periodText, defaultLetter, evalGrid, userTotals, type Grid, type SectionKey, type FindingView,
 } from './model';
 import { CATEGORIES } from './data/keyObservations';
 import { RATINGS, STANDARDS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from './data/library';
@@ -75,11 +75,14 @@ const num = (v: string) => cell(v, { right: true, mono: true });
 const lv = (label: string, v?: string, mono = false) => new Paragraph({ spacing: { after: 40 }, children: [run(`${label}: `, { bold: true, size: 18 }), run(val(v), { size: 18, mono: mono && !!clean(v) })] });
 
 /** A table pasted from Excel, exactly as pasted. */
-function gridTable(g: Grid, totals = false) {
+function gridTable(g0: Grid, wantTotals = false) {
+  const g = evalGrid(g0);
+  const totals = wantTotals && !userTotals(g0);
   const isNum = numericCols(g);
   const tot = gridTotals(g);
+  const isTotalRow = (r: string[]) => /^\s*(grand\s+|sub\s*-?\s*)?totals?\b/i.test(r.find((x) => x.trim()) ?? '');
   const rows = [row(g.headers.map((h, i) => cell(clean(h), { head: true, right: isNum[i] }))),
-    ...g.rows.map((r) => row(r.map((c, i) => (isNum[i] ? num(fmtCell(c, true)) : cell(fmtCell(c, false))))))];
+    ...g.rows.map((r) => row(r.map((c, i) => cell(fmtCell(c, isNum[i]), { right: isNum[i], mono: isNum[i], bold: isTotalRow(r) }))))];
   if (totals && tot.some((t) => t !== null)) rows.push(row(tot.map((t, i) => cell(t !== null ? fmtUGX(t) : i === totalLabelCol(g) ? 'TOTAL' : '', { bold: true, right: t !== null, mono: t !== null }))));
   return table(rows);
 }
@@ -189,9 +192,7 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
       ob.push(new Paragraph({ children: [] }));
     }
     if ((f.amount ?? 0) !== 0) ob.push(para([run(`${clean(f.amountLabel) || 'Financial loss'}: `, { bold: true, size: 18 }), run(`UGX ${fmtUGX(f.amount ?? 0)}`, { bold: true, size: 18, mono: true })]));
-    if (on('ratingInFindings')) { const r = RATINGS.find((x) => x.id === f.rating); ob.push(p(`Risk rating: ${r?.label} — action within ${r?.within.toLowerCase()}.`, { size: 16 })); }
     const rec = paras(f.action);
-    if (clean(f.owner) || clean(f.due)) rec.push(p(`Responsible: ${clean(f.owner) || LINE}. Deadline: ${deadlineText(f.due) || LINE}.`, { size: 16 }));
     return new TableRow({ children: [cell(ob, { width: W[0] }), cell(paras(f.risk), { width: W[1] }), cell(rec, { width: W[2] }), cell(f.showResponse ? paras(f.response) : [new Paragraph({ children: [] })], { width: W[3] })] });
   };
   const groups = groupedFindings(a, CATEGORIES);
@@ -211,6 +212,7 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
     const ob: (Paragraph | Table)[] = [underlined('POLICY COMPLIANCE'), underlined('TRUST FUNDS COLLECTIONS AND REMITTANCE'), ...paras(a.trustText?.intro ?? '')];
     trust.byYear.forEach((y) => {
       if (y.year) ob.push(p(`For the year ${clean(y.year)}:`, { bold: true, size: 18 }));
+      if (y.grid) { ob.push(gridTable(y.grid, true)); ob.push(new Paragraph({ children: [] })); return; }
       ob.push(table([headRow(['Fund', 'Collected', 'Remitted', 'Outstanding'], [28, 24, 24, 24], 1),
         ...y.rows.map((r) => row([cell(clean(r.fund)), money(r.collections), money(r.remittances), money(r.outstanding)])),
         row([cell('TOTALS', { bold: true }), cell(fmtUGX(y.collections), { right: true, bold: true, mono: true }), cell(fmtUGX(y.remittances), { right: true, bold: true, mono: true }), cell(fmtUGX(y.outstanding), { right: true, bold: true, mono: true })])]));
@@ -313,7 +315,6 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
   if (on('verse')) {
     back.push(new Paragraph({ spacing: { before: 360 }, border: { top: { ...line(6), space: 8 } }, alignment: AlignmentType.CENTER,
       children: [run('“Moreover it is required in stewards, that a man be found faithful.” — 1 Corinthians 4:2', { italics: true, size: 18 })] }));
-    back.push(p('CONFIDENTIAL — Working papers retained for a minimum of 7 years per ICPAU requirements', { bold: true, center: true, size: 16 }));
   }
 
   // ---------- Running header and footer on every page ----------

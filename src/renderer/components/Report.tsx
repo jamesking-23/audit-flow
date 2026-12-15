@@ -8,9 +8,9 @@ import type { Audit, FindingView } from '../model';
 import {
   clean, fmtUGX, sum, findingsView, isOn,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, groupedFindings,
-  trustSummary, filledTrustTables, localFunds, lossItems, periodText, type Grid,
+  trustSummary, filledTrustTables, localFunds, lossItems, periodText, evalGrid, userTotals, type Grid,
 } from '../model';
-import { RATINGS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
+import { OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 import { CATEGORIES } from '../data/keyObservations';
 
 const Blank = ({ w = 120 }: { w?: number }) => <span className="r-blank" style={{ width: w }} />;
@@ -22,13 +22,15 @@ const H3 = ({ children }: { children: ReactNode }) => <h3 className="r-h3">{chil
 const LV = ({ label, v }: { label: string; v?: string }) => <div className="r-lv"><b>{label}:</b> <V v={v} w={110} /></div>;
 
 /** A table pasted from Excel, printed exactly as pasted (amount columns right-aligned and totalled when asked). */
-export function GridTable({ grid, totals }: { grid: Grid; totals?: boolean }) {
+export function GridTable({ grid: g0, totals: wantTotals }: { grid: Grid; totals?: boolean }) {
+  const grid = evalGrid(g0);
+  const totals = wantTotals && !userTotals(g0);
   const num = numericCols(grid);
   const tot = gridTotals(grid);
   return (
     <table className="r-table">
       <thead><tr>{grid.headers.map((h, i) => <th key={i} className={num[i] ? 'n' : ''}>{clean(h)}</th>)}</tr></thead>
-      <tbody>{grid.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={num[j] ? 'n' : ''}>{fmtCell(c, num[j])}</td>)}</tr>)}</tbody>
+      <tbody>{grid.rows.map((r, i) => <tr key={i} className={/^\s*(grand\s+|sub\s*-?\s*)?totals?\b/i.test(r.find((x) => x.trim()) ?? '') ? 'r-bold' : ''}>{r.map((c, j) => <td key={j} className={num[j] ? 'n' : ''}>{fmtCell(c, num[j])}</td>)}</tr>)}</tbody>
       {totals && tot.some((t) => t !== null) && (
         <tfoot><tr>{tot.map((t, i) => <td key={i} className={`r-bold ${t !== null ? 'n' : ''}`}>{t !== null ? fmtUGX(t) : i === totalLabelCol(grid) ? 'TOTAL' : ''}</td>)}</tr></tfoot>
       )}
@@ -107,14 +109,12 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
             {clean(f.cause) && <div className="r-cause"><b>Cause:</b> <Paras text={f.cause} /></div>}
             <Evidence audit={audit} f={f} />
             {(f.amount ?? 0) !== 0 && <p className="r-para r-bold">{clean(f.amountLabel) || 'Financial loss'}: <Mono>UGX {fmtUGX(f.amount ?? 0)}</Mono></p>}
-            {on('ratingInFindings') && <p className="r-para r-small">Risk rating: <b>{RATINGS.find((r) => r.id === f.rating)?.label}</b> — action within {RATINGS.find((r) => r.id === f.rating)?.within.toLowerCase()}.</p>}
           </div>
         </div>
       </td>
       <td><Paras text={f.risk} /></td>
       <td>
         <Paras text={f.action} />
-        {(clean(f.owner) || clean(f.due)) && <p className="r-para r-small">Responsible: {clean(f.owner) || <Blank w={90} />}. Deadline: {deadlineText(f.due) || <Blank w={60} />}.</p>}
       </td>
       <td>{f.showResponse ? clean(f.response) : ''}</td>
     </tr>
@@ -241,11 +241,11 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                         {trust.byYear.map((y) => (
                           <div key={y.year || 'all'}>
                             {y.year && <p className="r-para r-bold">For the year {clean(y.year)}:</p>}
-                            <table className="r-table r-inner">
+                            {y.grid ? <GridTable grid={y.grid} totals /> : <table className="r-table r-inner">
                               <thead><tr><th style={{ width: '31%' }}>FUND</th><th className="n">COLLECTED</th><th className="n">REMITTED</th><th className="n">OUTSTANDING</th></tr></thead>
                               <tbody>{y.rows.map((r, i) => <tr key={i}><td>{clean(r.fund)}</td><td className="n">{fmtUGX(r.collections)}</td><td className="n">{fmtUGX(r.remittances)}</td><td className="n">{fmtUGX(r.outstanding)}</td></tr>)}</tbody>
                               <tfoot><tr><td>TOTALS</td><td className="n">{fmtUGX(y.collections)}</td><td className="n">{fmtUGX(y.remittances)}</td><td className="n">{fmtUGX(y.outstanding)}</td></tr></tfoot>
-                            </table>
+                            </table>}
                           </div>
                         ))}
                         {trust.byYear.length > 1 && (
@@ -379,7 +379,6 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       {on('verse') && (
         <footer className="r-footer r-back">
           <div className="r-italic">“Moreover it is required in stewards, that a man be found faithful.” — 1 Corinthians 4:2</div>
-          <div className="r-bold-sm">CONFIDENTIAL — Working papers retained for a minimum of 7 years per ICPAU requirements</div>
         </footer>
       )}
     </div>

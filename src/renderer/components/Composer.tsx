@@ -1,9 +1,8 @@
 // Section 5 — Detailed findings. Each finding comes from a 2.3 key observation: standard issues fill
-// themselves (with area, rating, owner and due date added); custom-typed items are written here.
+// themselves (with area added); custom-typed items are written here.
 import type { Audit, EvidenceRow, FindingView } from '../model';
 import { fmtUGX, sum, findingRef, setCustom, findingsView, patchFinding, AREA_CHOICES, parseAmount } from '../model';
 import { CATEGORIES } from '../data/keyObservations';
-import { RATINGS, DUE_BY_RATING, type Rating } from '../data/library';
 import { Field, Select, EditableTable } from './ui';
 import { Icon } from './Icon';
 
@@ -32,12 +31,12 @@ export function Composer({ audit, update, current, setCurrent, goTo23 }: {
       <div className="finding-tabs">
         {view.map((x, i) => (
           <button key={x.id} className={`ftab ${x.id === f.id ? 'on' : ''}`} onClick={() => setCurrent(x.id)} title={x.title}>
-            <span className={`dot r-${x.rating.toLowerCase()}`} />F{String(i + 1).padStart(3, '0')}{x.needs.length > 0 && <span className="needs-dot" aria-label="Needs wording" />}
+            F{String(i + 1).padStart(3, '0')}{x.needs.length > 0 && <span className="needs-dot" aria-label="Needs wording" />}
           </button>
         ))}
       </div>
       <div className="editor-head">
-        <div><div className="kicker">SECTION 5 · FINDING {idx + 1} · {findingRef(audit, idx)}</div><h2>{f.title || 'Untitled issue'}</h2></div>
+        <div><div className="kicker">FINDING {idx + 1} · {findingRef(audit, idx)}</div><h2>{f.title || 'Untitled issue'}</h2></div>
         <div className="grow" />
         <button className="btn ghost" onClick={goTo23}><Icon name="back" size={16} />Edit in Findings</button>
       </div>
@@ -56,29 +55,18 @@ export function Composer({ audit, update, current, setCurrent, goTo23 }: {
         <Field label={`Audit area / financial cycle${f.customIssue && !f.area ? ' *' : ''}`}>
           <Select value={f.area} onChange={(area) => set({ area })} options={AREA_CHOICES.map((a) => ({ value: a, label: a || 'Choose…' }))} />
         </Field>
-        <Field label={`Risk rating${f.needs.includes('Risk rating') ? ' *' : ''}`}>
-          <Select value={f.needs.includes('Risk rating') ? '' : f.rating} onChange={(v) => v && set({ rating: v as Rating, due: DUE_BY_RATING[v as Rating] })}
-            options={[...(f.needs.includes('Risk rating') ? [{ value: '', label: 'Choose…' }] : []), ...RATINGS.map((r) => ({ value: r.id, label: `${r.short} · ${r.within}` }))]} />
-        </Field>
-      </div>
-
-      <div className="grid2">
         <Field label="Report heading">
           <Select value={f.category || ''} onChange={(category) => set({ category })} options={[...CATEGORIES, ...(f.category && !CATEGORIES.includes(f.category as never) ? [f.category] : [])]} />
         </Field>
-        <div className="grid2 tight">
-          <Field label="Amount involved (UGX)"><input className="input" value={f.amount ? fmtUGX(f.amount) : ''} placeholder="Optional" onChange={(e) => set({ amount: parseAmount(e.target.value) })} /></Field>
-          <Field label="Amount label"><input className="input" value={f.amountLabel ?? ''} placeholder="Financial loss" onChange={(e) => set({ amountLabel: e.target.value })} /></Field>
-        </div>
+      </div>
+      <div className="grid2 tight">
+        <Field label="Amount involved (UGX)"><input className="input" value={f.amount ? fmtUGX(f.amount) : ''} placeholder="Optional" onChange={(e) => set({ amount: parseAmount(e.target.value) })} /></Field>
+        <Field label="Amount label"><input className="input" value={f.amountLabel ?? ''} placeholder="Financial loss" onChange={(e) => set({ amountLabel: e.target.value })} /></Field>
       </div>
       <DetailText f={f} field="condition" label="Condition" set={set} rows={3} />
       <DetailText f={f} field="cause" label="Cause" set={set} />
       <DetailText f={f} field="risk" label="Risk" set={set} />
       <DetailText f={f} field="action" label="Action required" set={set} />
-      <div className="grid2">
-        <Field label="Responsible owner"><input className="input" value={f.owner} onChange={(e) => set({ owner: e.target.value })} /></Field>
-        <Field label="Due"><input className="input" value={f.due} onChange={(e) => set({ due: e.target.value })} /></Field>
-      </div>
 
       <label className="check"><input type="checkbox" checked={f.repeated} onChange={(e) => set({ repeated: e.target.checked })} /> Repeated from the previous audit</label>
       <div className="row">
