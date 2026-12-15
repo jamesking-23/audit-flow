@@ -414,7 +414,19 @@ const BASE: Entry[] = [
   },
 ];
 
-const LIBRARY: Entry[] = [...BASE, ...MORE_LIBRARY];
+/** Bounced cheques and bank charges sit under Bank Reconciliation Not Prepared Timely as extra options. */
+export const MERGED_INTO: Record<string, string> = { 'Bounced Cheques and Unnecessary Bank Charges': 'Bank Reconciliation Not Prepared Timely' };
+const LIBRARY: Entry[] = (() => {
+  const all = [...BASE, ...MORE_LIBRARY];
+  const out = all.filter((e) => !MERGED_INTO[e.title]).map((e) => ({ ...e }));
+  for (const e of all.filter((x) => MERGED_INTO[x.title])) {
+    const host = out.find((x) => x.title === MERGED_INTO[e.title])!;
+    for (const k of ['conditions', 'causes', 'risks', 'actions'] as const) {
+      host[k] = [...host[k], ...e[k].filter(([sh]) => !host[k].some(([h]) => h === sh))];
+    }
+  }
+  return out;
+})();
 
 /** The standard key observations as the 2.3 drop-downs use them (short phrases). */
 export interface KeyObsTemplate { title: string; conditions: string[]; causes: string[]; risks: string[]; actions: string[] }
@@ -454,7 +466,6 @@ export const KEY_DETAILS: Record<string, { area: string; rating: Rating; owner: 
   'Financial Statements Do Not Show a Fair View': { area: 'Books of Account & Record Keeping', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
   'Cash Summaries Do Not Tally with Cash Received': { area: 'Cash & Collections Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
   'Funds Signed Out for Banking Not Banked': { area: 'Bank & Cash Management', rating: 'CRITICAL', owner: 'Church Treasurer' },
-  'Bounced Cheques and Unnecessary Bank Charges': { area: 'Bank & Cash Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
   'Loose Offerings Not Receipted': { area: 'Cash & Collections Management', rating: 'SIGNIFICANT', owner: 'Church Treasurer' },
   'Bank Transactions Not Recorded in Church Books': { area: 'Books of Account & Record Keeping', rating: 'MODERATE', owner: 'Church Treasurer' },
   'Cash Expensed at Source': { area: 'Cash & Collections Management', rating: 'CRITICAL', owner: 'Church Treasurer' },

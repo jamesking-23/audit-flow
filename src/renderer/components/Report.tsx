@@ -6,11 +6,11 @@
 import type { ReactNode } from 'react';
 import type { Audit, FindingView } from '../model';
 import {
-  clean, fmtUGX, sum, ratingCounts, keyObsForReport, findingsView, conditionsOf, isOn,
+  clean, fmtUGX, sum, findingsView, isOn,
   numericCols, gridTotals, fmtCell, gridMainTotal, totalLabelCol, deadlineText, groupedFindings,
   trustSummary, localFunds, lossItems, periodText, type Grid,
 } from '../model';
-import { RATINGS, STANDARDS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
+import { RATINGS, OPINIONS, CONTROL_GROUPS, COMPLIANCE_GROUPS } from '../data/library';
 import { CATEGORIES } from '../data/keyObservations';
 
 const Blank = ({ w = 120 }: { w?: number }) => <span className="r-blank" style={{ width: w }} />;
@@ -65,11 +65,8 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
   const church = clean(m.churchName).toUpperCase();
   const cu = audit.custom ?? {};
   const letter = audit.letter;
-  const tIn = cu.income ? gridMainTotal(cu.income) : sum(audit.income.map((r) => r.amount));
-  const tEx = cu.expenditure ? gridMainTotal(cu.expenditure) : sum(audit.expenditure.map((r) => r.amount));
   const tCol = sum(audit.tithe.map((r) => r.collected));
   const tRem = sum(audit.tithe.map((r) => r.remitted));
-  const counts = ratingCounts(audit);
   const fv = findingsView(audit);
   const opinion = OPINIONS.find((o) => o.id === audit.opinion);
   const at = (id: string) => (sectionId === id ? 'r-focus' : undefined);
@@ -81,7 +78,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
   const period = periodText(m);
   // The addressee opens the first page. When nothing else is portrait, it goes on the first landscape page
   // so the report does not start with an almost empty page.
-  const frontOther = (['engagement', 'standards', 'scope', 'opinion', 'ratings', 'keyObs', 'income', 'tithe', 'controls', 'compliance'] as const).some((k) => on(k));
+  const frontOther = (['engagement', 'scope', 'tithe', 'controls', 'compliance'] as const).some((k) => on(k));
   const address = on('addressee') && letter ? (
     <section className="r-address" data-sec="s1">
       <Paras text={letter.addressee} />
@@ -129,7 +126,7 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
       {on('title') && (
         <section className={`r-titleblock ${at('header') ?? ''}`} data-sec="s1">
           <div>{church || <Blank w={200} />}</div>
-          <div>AUDIT REPORT</div>
+          <div>AUDIT MANAGEMENT REPORT</div>
           <div>FOR THE PERIOD {period || <Blank w={160} />}</div>
         </section>
       )}
@@ -148,7 +145,6 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                   <LV label="Physical Address" v={m.address} />
                   <LV label="District / Region" v={m.district} />
                   <LV label="Registration No." v={m.regNo} />
-                  <LV label="NGO Bureau No." v={m.ngoNo} />
                   <LV label="Church Treasurer" v={m.treasurer} />
                   <LV label="Church Board Chairperson" v={m.chairperson} />
                   <LV label="Audit Period" v={period} />
@@ -156,23 +152,14 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
                 </td>
                 <td>
                   <LV label="Lead Auditor Name" v={m.leadAuditor} />
-                  <LV label="ICPAU Membership No." v={m.icpauNo} />
                   <LV label="Supporting Auditors" v={m.supportingAuditors} />
                   <LV label="Audit Supervisor" v={m.supervisor} />
                   <LV label="Conference Treasurer" v={m.confTreasurer} />
-                  <div className="r-lv"><b>Report Reference No.:</b> {clean(m.refNo) ? <Mono>{clean(m.refNo)}</Mono> : <Blank w={110} />}</div>
                   <LV label="Date Report Issued" v={m.reportDate} />
                 </td>
               </tr>
             </tbody>
           </table>
-        </section>
-      )}
-      {on('standards') && (
-        <section data-sec="s1">
-          <H3>Audit Standards and Basis</H3>
-          <p>The audit was conducted in accordance with:</p>
-          <ul className="r-list">{STANDARDS.map((s) => <li key={s}>{s}</li>)}</ul>
         </section>
       )}
       {on('scope') && (
@@ -186,82 +173,17 @@ export function Report({ audit, sectionId }: { audit: Audit; sectionId?: string 
           )}
         </section>
       )}
-      {(on('opinion') || on('ratings') || on('keyObs')) && (
-        <section className={at('s6')} data-sec="s6">
-          <H>EXECUTIVE SUMMARY</H>
-          {on('opinion') && (<><H3>Overall Audit Opinion</H3><div className="r-ratings">{OPINIONS.map((o) => <span key={o.id}><Box on={audit.opinion === o.id} /> {o.label}</span>)}</div></>)}
-          {on('ratings') && (
-            <>
-              <H3>Summary of Findings by Risk Rating</H3>
-              <table className="r-table">
-                <thead><tr><th>RISK RATING</th><th>DEFINITION</th><th className="c">NO. FOUND</th><th className="c">NO. REPEATED</th><th>ACTION REQUIRED WITHIN</th></tr></thead>
-                <tbody>{RATINGS.map((r, i) => <tr key={r.id}><td className="r-bold">{r.label}</td><td>{r.definition}</td><td className="c r-mono">{counts[i].found}</td><td className="c r-mono">{counts[i].repeated}</td><td>{r.within}</td></tr>)}</tbody>
-                <tfoot><tr><td className="r-bold">TOTAL</td><td /><td className="c r-bold r-mono">{fv.length}</td><td className="c r-bold r-mono">{fv.filter((f) => f.repeated).length}</td><td /></tr></tfoot>
-              </table>
-            </>
-          )}
-          {on('keyObs') && (
-            <>
-              <H3>Key Observations</H3>
-              {keyObsForReport(audit).length === 0 ? <p>No key observations recorded.</p> : keyObsForReport(audit).map((k, i) => (
-                <div key={k.id} className="r-obs">
-                  <div className="r-obs-title">{i + 1}. {clean(k.title)}</div>
-                  <table className="r-obs-table">
-                    <tbody>
-                      {([['CONDITION', conditionsOf(k)], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][]).filter(([, items]) => items.some((x) => clean(x))).map(([label, items]) => (
-                        <tr key={label}><th>{label}</th><td>{items.filter((x) => clean(x)).length > 1
-                          ? items.filter((x) => clean(x)).map((x, j) => <div key={j} className="r-obs-item">• {clean(x)}</div>)
-                          : clean(items[0])}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </>
-          )}
-        </section>
-      )}
-      {(on('income') || on('tithe')) && (
+      {on('tithe') && (
         <section className={at('s7')} data-sec="s7">
-          <H>FINANCIAL PERFORMANCE OVERVIEW</H>
-          {on('income') && (
-            <div className="r-cols">
-              <div>
-                <H3>Income Analysis</H3>
-                {cu.income ? <GridTable grid={cu.income} totals /> : (
-                  <table className="r-table">
-                    <thead><tr><th>INCOME CATEGORY</th><th className="n">ACTUAL (UGX)</th></tr></thead>
-                    <tbody>{audit.income.map((r, i) => <tr key={i}><td className="r-upper">{clean(r.category)}</td><td className="n">{fmtUGX(r.amount)}</td></tr>)}</tbody>
-                    <tfoot><tr><td className="r-bold">TOTAL INCOME</td><td className="n r-bold">{fmtUGX(tIn)}</td></tr></tfoot>
-                  </table>
-                )}
-              </div>
-              <div>
-                <H3>Expenditure Analysis</H3>
-                {cu.expenditure ? <GridTable grid={cu.expenditure} totals /> : (
-                  <table className="r-table">
-                    <thead><tr><th>EXPENDITURE CATEGORY</th><th className="n">ACTUAL (UGX)</th></tr></thead>
-                    <tbody>{audit.expenditure.map((r, i) => <tr key={i}><td className="r-upper">{clean(r.category)}</td><td className="n">{fmtUGX(r.amount)}</td></tr>)}</tbody>
-                    <tfoot><tr><td className="r-bold">TOTAL EXPENDITURE</td><td className="n r-bold">{fmtUGX(tEx)}</td></tr></tfoot>
-                  </table>
-                )}
-                <p className="r-bold">NET SURPLUS / (DEFICIT): <Mono>UGX {fmtUGX(tIn - tEx)}</Mono></p>
-              </div>
-            </div>
+          <H>TITHE REMITTANCE COMPLIANCE SCHEDULE</H>
+          {cu.tithe ? <GridTable grid={cu.tithe} totals /> : (
+            <table className="r-table r-half">
+              <thead><tr><th>MONTH</th><th className="n">COLLECTED (UGX)</th><th className="n">REMITTED (UGX)</th></tr></thead>
+              <tbody>{audit.tithe.map((r, i) => <tr key={i}><td>{clean(r.month)}</td><td className="n">{fmtUGX(r.collected)}</td><td className="n">{fmtUGX(r.remitted)}</td></tr>)}</tbody>
+              <tfoot><tr><td className="r-bold">TOTAL</td><td className="n r-bold">{fmtUGX(tCol)}</td><td className="n r-bold">{fmtUGX(tRem)}</td></tr></tfoot>
+            </table>
           )}
-          {on('tithe') && (
-            <>
-              <H3>Tithe Remittance Compliance Schedule</H3>
-              {cu.tithe ? <GridTable grid={cu.tithe} totals /> : (
-                <table className="r-table r-half">
-                  <thead><tr><th>MONTH</th><th className="n">COLLECTED (UGX)</th><th className="n">REMITTED (UGX)</th></tr></thead>
-                  <tbody>{audit.tithe.map((r, i) => <tr key={i}><td>{clean(r.month)}</td><td className="n">{fmtUGX(r.collected)}</td><td className="n">{fmtUGX(r.remitted)}</td></tr>)}</tbody>
-                  <tfoot><tr><td className="r-bold">TOTAL</td><td className="n r-bold">{fmtUGX(tCol)}</td><td className="n r-bold">{fmtUGX(tRem)}</td></tr></tfoot>
-                </table>
-              )}
-              <p className="r-note">Per SDA Working Policy: tithe must be remitted to the Conference within 30 days of collection.</p>
-            </>
-          )}
+          <p className="r-note">Per SDA Working Policy: tithe must be remitted to the Conference within 30 days of collection.</p>
         </section>
       )}
       {on('controls') && (
@@ -471,7 +393,7 @@ export function printPageCss(audit: Audit, footerText: string): string {
   const church = clean(audit.meta.churchName).toUpperCase();
   const period = periodText(audit.meta);
   const year = (clean(audit.meta.periodTo).match(/(\d{4})/) || [])[1] ?? String(new Date().getFullYear());
-  const head = isOn(audit, 'title') ? `"${esc(church)}\\A AUDIT REPORT\\A FOR THE PERIOD ${esc(period)}"` : '""';
+  const head = isOn(audit, 'title') ? `"${esc(church)}\\A AUDIT MANAGEMENT REPORT\\A FOR THE PERIOD ${esc(period)}"` : '""';
   const boxes = `
     @top-center { content: ${head}; white-space: pre; font: 700 9.5pt "Segoe UI", Arial, sans-serif; text-decoration: underline; color: #000; vertical-align: bottom; padding-bottom: 4mm; }
     @bottom-left { content: "${esc(footerText)} ${year}"; font: italic 7.5pt "Segoe UI", Arial, sans-serif; color: #000; border-top: .75pt solid #000; vertical-align: top; padding-top: 2mm; }

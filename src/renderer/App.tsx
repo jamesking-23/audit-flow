@@ -16,14 +16,13 @@ import { buildDocx } from './exportDocx';
 /** Outline in the order of the CUC internal audit report. `st` = index into sectionStatus, `keys` = report parts. */
 const SECTIONS: { id: string; label: string; kids: string[]; st: number | null; keys: SectionKey[] }[] = [
   { id: 'contents', label: 'Report contents', kids: [], st: null, keys: [] },
-  { id: 's1', label: 'Report details', kids: ['Church and period', 'Addressee and introduction', 'Audit team, standards, scope'], st: 0, keys: ['title', 'addressee', 'engagement', 'standards', 'scope'] },
+  { id: 's1', label: 'Report details', kids: ['Church and period', 'Addressee and introduction', 'Audit team and scope'], st: 0, keys: ['title', 'addressee', 'engagement', 'scope'] },
   { id: 's2', label: 'Findings', kids: [], st: 1, keys: ['findings'] },
   { id: 's5', label: 'Finding detail', kids: [], st: 4, keys: ['findings'] },
   { id: 's4', label: 'Trust funds', kids: [], st: null, keys: ['trust'] },
   { id: 's5c', label: 'Clarification', kids: [], st: null, keys: ['clarification'] },
   { id: 's9', label: 'Closing and sign-off', kids: [], st: null, keys: ['closing', 'signoff'] },
-  { id: 's6', label: 'Opinion and summary', kids: [], st: 6, keys: ['opinion', 'ratings', 'keyObs'] },
-  { id: 's7', label: 'Financial overview', kids: ['Income', 'Expenditure', 'Tithe remittance'], st: 2, keys: ['income', 'tithe'] },
+  { id: 's7', label: 'Tithe remittance', kids: [], st: 2, keys: ['tithe'] },
   { id: 's8', label: 'Checklists', kids: ['Internal controls', 'Compliance checklist'], st: 3, keys: ['controls', 'compliance'] },
   { id: 's10', label: 'Signatures and distribution', kids: [], st: 7, keys: ['signatures', 'distribution', 'verse'] },
 ];
@@ -149,7 +148,7 @@ export function App() {
     if (dirty && !window.confirm('This audit has unsaved changes. Load the sample anyway? (Your changes stay in File › Recover.)')) return;
     setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
-  const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Internal Audit Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
+  const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Audit Management Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
   const word = async () => {
     const bytes = await buildDocx(audit, settings.fullName, settings.footerText || 'SDA Church CUC Audit Service');
     const r = await api.exportBytes({ bytes, suggestedName: suggested('.docx'), ext: 'docx', label: 'Word document' });
@@ -247,7 +246,7 @@ export function App() {
       { name: 'Go to table', btns: [
         { icon: 'table', label: 'Scope', run: () => setSec('s1') },
         { icon: 'sigma', label: 'Trust funds', run: () => setSec('s4') },
-        { icon: 'sigma', label: 'Income & tithe', run: () => setSec('s7') },
+        { icon: 'sigma', label: 'Tithe', run: () => setSec('s7') },
         { icon: 'table', label: 'Controls', run: () => setSec('s8') },
         { icon: 'table', label: 'Compliance', run: () => setSec('s8') },
       ] },
@@ -257,7 +256,7 @@ export function App() {
         { icon: 'scan', label: 'Brackets', run: () => setReview(findBrackets(audit)) },
         { icon: 'contrast', label: 'Black only', run: () => say('Report output is always pure black on white') },
       ] },
-      { name: 'Opinion', btns: [{ icon: 'check', label: 'Opinion', run: () => setSec('s6') }, { icon: 'pen', label: 'Sign-off', run: () => setSec('s9') }] },
+      { name: 'Opinion', btns: [{ icon: 'check', label: 'Opinion', run: () => setSec('s10') }, { icon: 'pen', label: 'Sign-off', run: () => setSec('s9') }] },
     ],
     [
       { name: 'Output', btns: [{ icon: 'print', label: 'Print', run: print }, { icon: 'pdf', label: 'PDF', run: pdf }, { icon: 'word', label: 'Word', run: word }] },
@@ -361,7 +360,6 @@ export function App() {
           {sec === 's4' && <TrustEditor audit={audit} update={update} />}
           {sec === 's5c' && <ClarificationEditor audit={audit} update={update} />}
           {sec === 's9' && <SignoffEditor audit={audit} update={update} />}
-          {sec === 's6' && <Section2 part="summary" audit={audit} update={update} openFinding={openFinding} />}
           {sec === 's7' && <Section3 audit={audit} update={update} />}
           {sec === 's8' && <><Section4 audit={audit} update={update} /><Section6 audit={audit} update={update} /></>}
           {sec === 's10' && <><Section7 audit={audit} update={update} /><Section8 audit={audit} update={update} /></>}
@@ -529,7 +527,6 @@ function DetailsForm({ settings, onSave }: { settings: Settings; onSave: (s: Set
       <div className="grid2">
         {F('Full name', 'fullName')}
         {F('Designation', 'designation')}
-        {F('ICPAU membership no.', 'icpauNo')}
         {F('Audit supervisor', 'supervisor')}
         {F('Phone', 'phone', 'tel')}
         {F('Email', 'email', 'email')}

@@ -92,12 +92,9 @@ const underlined = (text: string) => new Paragraph({ spacing: { after: 80 }, chi
 export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church CUC Audit Service'): Promise<ArrayBuffer> {
   const m = a.meta;
   const on = (k: SectionKey) => isOn(a, k);
-  const counts = ratingCounts(a);
   const fv = findingsView(a);
   const cu = a.custom ?? {};
   const letter = a.letter ?? defaultLetter();
-  const tIn = cu.income ? gridMainTotal(cu.income) : sum(a.income.map((r) => r.amount));
-  const tEx = cu.expenditure ? gridMainTotal(cu.expenditure) : sum(a.expenditure.map((r) => r.amount));
   const tCol = sum(a.tithe.map((r) => r.collected));
   const tRem = sum(a.tithe.map((r) => r.remitted));
   const opinion = OPINIONS.find((o) => o.id === a.opinion);
@@ -109,7 +106,7 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
 
   // ---------- Opening ----------
   // Addressee opens the report; it joins the landscape pages when no other portrait part is ticked.
-  const frontOther = (['engagement', 'standards', 'scope', 'opinion', 'ratings', 'keyObs', 'income', 'tithe', 'controls', 'compliance'] as SectionKey[]).some((k) => on(k));
+  const frontOther = (['engagement', 'scope', 'tithe', 'controls', 'compliance'] as SectionKey[]).some((k) => on(k));
   const addressTo = frontOther ? front : land;
   if (on('addressee')) {
     paras(letter.addressee, 19).forEach((x) => addressTo.push(x));
@@ -122,21 +119,15 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
       row([
         cell([
           lv('Church / Entity Name', church), lv('Physical Address', m.address), lv('District / Region', m.district),
-          lv('Registration No.', m.regNo), lv('NGO Bureau No.', m.ngoNo), lv('Church Treasurer', m.treasurer),
+          lv('Registration No.', m.regNo), lv('Church Treasurer', m.treasurer),
           lv('Church Board Chairperson', m.chairperson), lv('Audit Period', period), lv('Field Visit Date(s)', m.fieldVisit),
         ], { width: 50 }),
         cell([
-          lv('Lead Auditor Name', m.leadAuditor), lv('ICPAU Membership No.', m.icpauNo), lv('Supporting Auditors', m.supportingAuditors),
-          lv('Audit Supervisor', m.supervisor), lv('Conference Treasurer', m.confTreasurer), lv('Report Reference No.', m.refNo, true),
-          lv('Date Report Issued', m.reportDate),
+          lv('Lead Auditor Name', m.leadAuditor), lv('Supporting Auditors', m.supportingAuditors),
+          lv('Audit Supervisor', m.supervisor), lv('Conference Treasurer', m.confTreasurer), lv('Date Report Issued', m.reportDate),
         ], { width: 50 }),
       ]),
     ]));
-  }
-  if (on('standards')) {
-    front.push(h3('Audit Standards and Basis'));
-    front.push(p('The audit was conducted in accordance with:'));
-    STANDARDS.forEach((s) => front.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 20 }, children: [run(s, { size: 18 })] })));
   }
   if (on('scope')) {
     front.push(h3('Scope of the Audit'));
@@ -144,49 +135,8 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
     else front.push(table([headRow(['Audit Area / Financial Cycle', 'Included in Scope', 'Remarks / Limitation'], [45, 17, 38]),
       ...a.scope.map((r) => row([cell(clean(r.area)), cell(clean(r.included), { center: true }), cell(clean(r.remarks))]))]));
   }
-  if (on('opinion') || on('ratings') || on('keyObs')) front.push(h2('EXECUTIVE SUMMARY'));
-  if (on('opinion')) {
-    front.push(h3('Overall Audit Opinion'));
-    front.push(para(ticks(OPINIONS.map((o) => ({ on: a.opinion === o.id, label: o.label })))));
-  }
-  if (on('ratings')) {
-    front.push(h3('Summary of Findings by Risk Rating'));
-    front.push(table([headRow(['Risk Rating', 'Definition', 'No. Found', 'No. Repeated', 'Action Required Within'], [18, 36, 11, 13, 22]),
-      ...RATINGS.map((r, i) => row([cell(r.label, { bold: true }), cell(r.definition), cell(String(counts[i].found), { center: true, mono: true }), cell(String(counts[i].repeated), { center: true, mono: true }), cell(r.within)])),
-      row([cell('TOTAL', { bold: true }), cell(''), cell(String(fv.length), { center: true, bold: true, mono: true }), cell(String(fv.filter((f) => f.repeated).length), { center: true, bold: true, mono: true }), cell('')])]));
-  }
-  if (on('keyObs')) {
-    front.push(h3('Key Observations'));
-    const kobs = keyObsForReport(a);
-    if (!kobs.length) front.push(p('No key observations recorded.'));
-    kobs.forEach((k, i) => {
-      front.push(p(`${i + 1}. ${clean(k.title)}`, { bold: true, size: 20, before: 100, after: 40 }));
-      const rowsK = ([['CONDITION', conditionsOf(k)], ['CAUSE', k.causes], ['RISK', k.risks], ['ACTION REQUIRED', k.actions]] as [string, string[]][])
-        .filter(([, items]) => items.some((x) => clean(x)))
-        .map(([label, items]) => {
-          const vals = items.map(clean).filter(Boolean);
-          return row([
-            cell(label, { bold: true, width: 22, noBorder: true }),
-            cell(vals.map((v) => new Paragraph({ children: [run(vals.length > 1 ? `• ${v}` : v, { size: 18 })] })), { width: 78, noBorder: true }),
-          ]);
-        });
-      if (rowsK.length) front.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none }, rows: rowsK }));
-    });
-  }
-  if (on('income') || on('tithe')) front.push(h2('FINANCIAL PERFORMANCE OVERVIEW'));
-  if (on('income')) {
-    front.push(h3('Income Analysis'));
-    front.push(cu.income ? gridTable(cu.income, true) : table([headRow(['Income Category', 'Actual (UGX)'], [60, 40], 1),
-      ...a.income.map((r) => row([cell(clean(r.category).toUpperCase()), num(fmtUGX(r.amount))])),
-      row([cell('TOTAL INCOME', { bold: true }), cell(fmtUGX(tIn), { right: true, bold: true, mono: true })])], 60));
-    front.push(h3('Expenditure Analysis'));
-    front.push(cu.expenditure ? gridTable(cu.expenditure, true) : table([headRow(['Expenditure Category', 'Actual (UGX)'], [60, 40], 1),
-      ...a.expenditure.map((r) => row([cell(clean(r.category).toUpperCase()), num(fmtUGX(r.amount))])),
-      row([cell('TOTAL EXPENDITURE', { bold: true }), cell(fmtUGX(tEx), { right: true, bold: true, mono: true })])], 60));
-    front.push(para([run('NET SURPLUS / (DEFICIT): ', { bold: true }), run(`UGX ${fmtUGX(tIn - tEx)}`, { bold: true, mono: true })]));
-  }
   if (on('tithe')) {
-    front.push(h3('Tithe Remittance Compliance Schedule'));
+    front.push(h2('TITHE REMITTANCE COMPLIANCE SCHEDULE'));
     front.push(cu.tithe ? gridTable(cu.tithe, true) : table([headRow(['Month', 'Collected (UGX)', 'Remitted (UGX)'], [34, 33, 33], 1),
       ...a.tithe.map((r) => row([cell(r.month), num(fmtUGX(r.collected)), num(fmtUGX(r.remitted))])),
       row([cell('TOTAL', { bold: true }), cell(fmtUGX(tCol), { right: true, bold: true, mono: true }), cell(fmtUGX(tRem), { right: true, bold: true, mono: true })])], 60));
@@ -369,7 +319,7 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
   // ---------- Running header and footer on every page ----------
   const year = (clean(m.periodTo).match(/(\d{4})/) || [])[1] ?? String(new Date().getFullYear());
   const hl = (t: string) => new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: t, bold: true, underline: {}, size: 19, font: FONT, color: BLACK })] });
-  const header = () => new Header({ children: on('title') ? [hl(church || LINE), hl('AUDIT REPORT'), hl(`FOR THE PERIOD ${period || LINE}`), new Paragraph({ children: [] })] : [new Paragraph({ children: [] })] });
+  const header = () => new Header({ children: on('title') ? [hl(church || LINE), hl('AUDIT MANAGEMENT REPORT'), hl(`FOR THE PERIOD ${period || LINE}`), new Paragraph({ children: [] })] : [new Paragraph({ children: [] })] });
   const footer = (width: number) => new Footer({ children: [new Paragraph({
     border: { top: { ...line(6), space: 4 } },
     tabStops: [{ type: TabStopType.RIGHT, position: width }],
@@ -392,8 +342,8 @@ export async function buildDocx(a: Audit, author = '', footerText = 'SDA Church 
   const doc = new Document({
     creator: who,
     lastModifiedBy: who,
-    title: `Audit Report — ${clean(m.churchName) || 'Church'}${clean(m.refNo) ? ` (${clean(m.refNo)})` : ''}`,
-    subject: 'Internal Audit Report — Central Uganda Conference',
+    title: `Audit Management Report — ${clean(m.churchName) || 'Church'}${clean(m.refNo) ? ` (${clean(m.refNo)})` : ''}`,
+    subject: 'Audit Management Report — Central Uganda Conference',
     description: 'Prepared with Audit Flow',
     styles: { default: { document: { run: { font: FONT, color: BLACK, size: 19 } } } },
     sections,

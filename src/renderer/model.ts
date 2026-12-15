@@ -3,7 +3,7 @@ import {
   DEFAULT_CONTROLS, DEFAULT_COMPLIANCE, MONTHS, DUE_BY_RATING,
   AUDIT_AREAS, type Rating,
 } from './data/library';
-import { findKeyObs, KEY_DETAILS, detailOf, categoryOf } from './data/keyObservations';
+import { findKeyObs, KEY_DETAILS, detailOf, categoryOf, MERGED_INTO } from './data/keyObservations';
 
 export interface Meta {
   churchName: string; address: string; district: string; regNo: string; ngoNo: string;
@@ -47,12 +47,7 @@ export const SECTION_LIST = [
   { key: 'title', label: 'Title block (church, audit report, period)', group: 'Opening' },
   { key: 'addressee', label: 'Addressee and date', group: 'Opening' },
   { key: 'engagement', label: 'Audit engagement details', group: 'Opening' },
-  { key: 'standards', label: 'Audit standards and basis', group: 'Opening' },
   { key: 'scope', label: 'Scope of the audit', group: 'Opening' },
-  { key: 'opinion', label: 'Overall audit opinion', group: 'Summary' },
-  { key: 'ratings', label: 'Summary of findings by risk rating', group: 'Summary' },
-  { key: 'keyObs', label: 'Key observations (short list)', group: 'Summary' },
-  { key: 'income', label: 'Income and expenditure analysis', group: 'Financial overview' },
   { key: 'tithe', label: 'Monthly tithe remittance schedule', group: 'Financial overview' },
   { key: 'controls', label: 'Internal controls checklist', group: 'Checklists' },
   { key: 'compliance', label: 'Statutory and SDA compliance checklist', group: 'Checklists' },
@@ -70,8 +65,7 @@ export const SECTION_LIST = [
 export type SectionKey = (typeof SECTION_LIST)[number]['key'];
 /** Defaults follow the CUC internal audit report (Masanafu). */
 export const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
-  title: true, addressee: true, engagement: false, standards: false, scope: false,
-  opinion: false, ratings: false, keyObs: false, income: false, tithe: false,
+  title: true, addressee: true, engagement: false, scope: false, tithe: false,
   controls: false, compliance: false, findings: true, ratingInFindings: false, trust: true, clarification: true,
   lossSummary: false, closing: true, signoff: true, signatures: false, distribution: false, verse: false,
 };
@@ -432,6 +426,7 @@ export function migrate(a: Audit): Audit {
   // Older versions kept one free-text condition per key observation; it becomes the first item of the list.
   for (let i = 0; i < kobs.length; i++) {
     if (!kobs[i].conditions) kobs[i] = { ...kobs[i], conditions: kobs[i].condition ? [kobs[i].condition] : [], condition: '' };
+    if (MERGED_INTO[kobs[i].title]) kobs[i] = { ...kobs[i], title: MERGED_INTO[kobs[i].title] };
   }
   const findings = a.findings.filter((f) => kobs.some((k) => k.id === f.id));
   // "Uganda Union Mission" is no longer part of the report: drop the unused default distribution row.

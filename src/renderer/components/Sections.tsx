@@ -29,14 +29,13 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
   return (
     <>
       <Section kicker="Report details" title="Church, period and audit team">
-        <Include audit={audit} update={update} keys={['engagement', 'standards', 'scope']} />
+        <Include audit={audit} update={update} keys={['engagement', 'scope']} />
         <div className="sub-head">Audit entity</div>
         <div className="grid2">
           {F('Church name', 'churchName', 'e.g. Kaleerwe SDA Church')}
           {F('Physical address', 'address')}
           {F('District / region', 'district')}
           {F('Registration no.', 'regNo')}
-          {F('NGO Bureau no.', 'ngoNo')}
           {F('Church Treasurer', 'treasurer')}
           {F('Board Chairperson', 'chairperson')}
           {F('Field visit dates', 'fieldVisit')}
@@ -46,18 +45,13 @@ export function Section1({ audit, update }: { audit: Audit; update: Upd }) {
         <div className="sub-head">Audit team</div>
         <div className="grid2">
           {F('Lead auditor', 'leadAuditor')}
-          {F('ICPAU membership no.', 'icpauNo')}
           {F('Supporting auditors', 'supportingAuditors')}
           {F('Audit supervisor', 'supervisor')}
           {F('Conference Treasurer', 'confTreasurer')}
           {F('Prepared by', 'preparedBy')}
           <Field label="Auditor’s designation"><Text value={m.auditorDesignation ?? ''} onChange={set('auditorDesignation')} placeholder="Conference Internal Auditor" /></Field>
-          {F('Report reference no.', 'refNo', 'CUC-IA-2026-001')}
           {F('Report date', 'reportDate', 'DD/MM/YYYY')}
         </div>
-      </Section>
-      <Section kicker="Report details" title="Audit standards and basis">
-        <ul className="plain-list">{STANDARDS.map((s) => <li key={s}>{s}</li>)}</ul>
       </Section>
       <Section kicker="Report details" title="Scope of the audit">
         <EditableTable<ScopeRow>
@@ -109,7 +103,6 @@ export function Section2({ audit, update, openFinding, part }: { audit: Audit; u
 }
 
 export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
-  const { tIn, tEx } = moneyTotals(audit);
   const tCol = sum(audit.tithe.map((r) => r.collected));
   const tRem = sum(audit.tithe.map((r) => r.remitted));
   const amountCols = (first: string) => [
@@ -118,21 +111,7 @@ export function Section3({ audit, update }: { audit: Audit; update: Upd }) {
   ];
   return (
     <>
-      <Include audit={audit} update={update} keys={['income', 'tithe']} />
-      <Section kicker="Financial overview" title="Income analysis">
-        <EditableTable<AmountRow> cols={amountCols('Income category')} rows={audit.income}
-          onChange={(income) => update((a) => ({ ...a, income }))} {...pasteable(audit, update, 'income', true)} blank={() => ({ category: '', amount: null })}
-          footer={<tr><td><b>TOTAL INCOME</b></td><td className="num"><b>{fmtUGX(tIn)}</b></td><td /></tr>} />
-      </Section>
-      <Section kicker="Financial overview" title="Expenditure analysis">
-        <EditableTable<AmountRow> cols={amountCols('Expenditure category')} rows={audit.expenditure}
-          onChange={(expenditure) => update((a) => ({ ...a, expenditure }))} {...pasteable(audit, update, 'expenditure', true)} blank={() => ({ category: '', amount: null })}
-          footer={<>
-            <tr><td><b>TOTAL EXPENDITURE</b></td><td className="num"><b>{fmtUGX(tEx)}</b></td><td /></tr>
-            <tr><td><b>NET SURPLUS / (DEFICIT)</b></td><td className="num"><b>{fmtUGX(tIn - tEx)}</b></td><td /></tr>
-          </>} />
-        {(audit.custom?.income || audit.custom?.expenditure) && <p className="muted">Net surplus / (deficit) uses the Actual column of a pasted table (or its last amount column): UGX {fmtUGX(tIn - tEx) || '0'}.</p>}
-      </Section>
+      <Include audit={audit} update={update} keys={['tithe']} />
       <Section kicker="Financial overview" title="Tithe remittance compliance schedule">
         <EditableTable<TitheRow>
           cols={[
@@ -216,7 +195,7 @@ export function Section7({ audit, update }: { audit: Audit; update: Upd }) {
     <>
       <Include audit={audit} update={update} keys={['signatures', 'distribution', 'verse']} />
       <Section kicker="Optional sign-off" title="Auditor’s formal opinion">
-        <Field label="Opinion (same as in Summary)">
+        <Field label="Audit opinion">
           <Select value={audit.opinion} onChange={(v) => update((a) => ({ ...a, opinion: v }))} options={[{ value: '', label: '— choose —' }, ...OPINIONS.map((o) => ({ value: o.id, label: o.label }))]} />
         </Field>
         <Field label="Basis for opinion">

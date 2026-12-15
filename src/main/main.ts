@@ -186,8 +186,8 @@ ipcMain.handle('export:pdf', async (_e, suggestedName: string, info?: { author?:
     const doc = await PDFDocument.load(pdf);
     const author = info?.author?.trim() || 'Audit Flow';
     doc.setAuthor(author);
-    doc.setTitle(info?.title || 'Internal Audit Report');
-    doc.setSubject('Internal Audit Report — Central Uganda Conference');
+    doc.setTitle(info?.title || 'Audit Management Report');
+    doc.setSubject('Audit Management Report — Central Uganda Conference');
     doc.setCreator('Audit Flow');
     doc.setProducer('Audit Flow');
     bytes = await doc.save();
