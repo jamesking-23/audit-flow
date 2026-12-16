@@ -323,8 +323,43 @@ function GridEditor({ grid, onChange, totals }: { grid: Grid; onChange: (g: Grid
   const selSum = s ? grid.rows.flatMap((row, r) => row.map((_, c) => (inSel(r, c) && typeof vals[r][c] === 'number' ? (vals[r][c] as number) : 0))).reduce((a, b) => a + b, 0) : 0;
   const one = s && selCount === 1 ? grid.rows[s.r0]?.[s.c0] ?? '' : null;
 
+  const multi = !!s && selCount > 1;
+  const selTsv = () => {
+    const ev = evalGrid(grid);
+    return ev.rows.slice(s!.r0, s!.r1 + 1).map((row) => row.slice(s!.c0, s!.c1 + 1).join('\t')).join('\n');
+  };
+  // Keyboard on several selected cells: Delete/Backspace clears them, Ctrl+C / Ctrl+X copy or cut them.
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!multi) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clear(); say(`Cleared ${rangeText(s!)}.`); }
+  };
+  const onCopy = (e: React.ClipboardEvent) => { if (!multi) return; e.preventDefault(); e.clipboardData.setData('text/plain', selTsv()); say(`Copied ${rangeText(s!)}.`); };
+  const onCut = (e: React.ClipboardEvent) => { if (!multi) return; e.preventDefault(); e.clipboardData.setData('text/plain', selTsv()); clear(); say(`Cut ${rangeText(s!)}.`); };
+  // Ctrl+V with a cell selected pastes into the sheet from that cell, adding rows and columns as needed.
+  // One value pasted onto several selected cells fills them all.
+  const onPasteCells = (e: React.ClipboardEvent) => {
+    if (!s) return;
+    const text = e.clipboardData.getData('text/plain').replace(/\r?\n$/, '');
+    const block = text.split(/\r?\n/).map((l) => l.split('\t'));
+    const single = block.length === 1 && block[0].length === 1;
+    if (single && !multi) return; // normal typing paste into the cell
+    e.preventDefault(); e.stopPropagation();
+    let g = { headers: [...grid.headers], rows: grid.rows.map((r) => [...r]) };
+    if (single) {
+      g.rows = g.rows.map((row, r) => row.map((v, c) => (inSel(r, c) ? block[0][0] : v)));
+      onChange(g); say(`Filled ${rangeText(s)}.`); return;
+    }
+    const needCols = s.c0 + Math.max(...block.map((r) => r.length));
+    while (g.headers.length < needCols) g = gridInsertCol(g, g.headers.length, `Column ${colName(g.headers.length)}`);
+    while (g.rows.length < s.r0 + block.length) g = gridInsertRow(g, g.rows.length);
+    block.forEach((line, i) => line.forEach((v, j) => { g.rows[s.r0 + i][s.c0 + j] = v; }));
+    onChange(g);
+    setSel({ r0: s.r0, c0: s.c0, r1: s.r0 + block.length - 1, c1: s.c0 + Math.max(...block.map((r) => r.length)) - 1 });
+    say(`Pasted ${block.length} × ${Math.max(...block.map((r) => r.length))} cells at ${cellRef(s.r0, s.c0)}.`);
+  };
+
   return (
-    <div className="sheet">
+    <div className="sheet" onKeyDown={onKey} onCopy={onCopy} onCut={onCut} onPaste={onPasteCells}>
       <div className="sheet-tools" role="toolbar" aria-label="Table tools">
         <button className="btn sm ghost" onClick={() => insRow(false)}>Row above</button>
         <button className="btn sm ghost" onClick={() => insRow(true)}>Row below</button>
@@ -340,7 +375,7 @@ function GridEditor({ grid, onChange, totals }: { grid: Grid; onChange: (g: Grid
       <div className={`sheet-bar ${pick ? 'picking' : ''}`}>
         {msg ? <span>{msg}</span> : s ? (
           <span><b>{rangeText(s)}</b>{one !== null ? <> · {isFormula(one) ? <code>{one}</code> : one || 'empty'}</> : <> · {selCount} cells{selSum ? <> · sum {fmtUGX(selSum)}</> : null}</>}</span>
-        ) : <span className="muted">Click a cell to select it; drag or Shift+click to select several. Type = to write a formula, e.g. =SUM(B1:B5) or =B2-C2.</span>}
+        ) : <span className="muted">Click a cell to select it; drag or Shift+click to select several. Delete clears, Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste. Type = for a formula, e.g. =SUM(B1:B5).</span>}
       </div>
       <div className="table-scroll">
         <table className={`edit-table grid-table sheet-table ${pick ? 'picking' : ''}`}>

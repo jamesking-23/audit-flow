@@ -29,6 +29,17 @@ const SECTIONS: { id: string; label: string; kids: string[]; st: number | null; 
 const TABS = ['File', 'Home', 'Findings', 'Tables', 'Review', 'Export'] as const;
 type FilePage = 'info' | 'new' | 'open' | 'save' | 'recover' | 'print' | 'export' | 'details' | 'updates' | 'about';
 
+const boxIds = new WeakMap<Element, string>();
+let boxSeq = 0;
+/** A stable id for an input box, so typing in one box groups into one undo step. */
+const lastInput: { el: Element | null; at: number } = { el: null, at: 0 };
+if (typeof document !== 'undefined') document.addEventListener('input', (e) => {
+  const ie = e as InputEvent;
+  if (ie.inputType && !/^insertText|^deleteContent|^insertCompositionText/.test(ie.inputType)) return;
+  lastInput.el = e.target as Element; lastInput.at = Date.now();
+}, true);
+const boxId = (el: Element) => { let id = boxIds.get(el); if (!id) { id = `b${++boxSeq}`; boxIds.set(el, id); } return id; };
+
 export function App() {
   const [audit, setAudit] = useState<Audit>(() => blankAudit());
   const [filePath, setFilePath] = useState<string | null>(null);
@@ -53,7 +64,43 @@ export function App() {
   latest.current = { audit, filePath, dirty };
   (window as unknown as { __afLatest?: object }).__afLatest = latest.current;
 
-  const update = useCallback((fn: (a: Audit) => Audit) => { setAudit(fn); setDirty(true); }, []);
+  // ----- undo / redo: every change is a step; quick typing in one box joins into a single step -----
+  const auditRef = useRef(audit);
+  const hist = useRef<{ past: Audit[]; future: Audit[]; last: number; key: string }>({ past: [], future: [], last: 0, key: '' });
+  const [, setHistTick] = useState(0);
+  const update = useCallback((fn: (a: Audit) => Audit) => {
+    const prev = auditRef.current;
+    const next = fn(prev);
+    if (next === prev) return;
+    const h = hist.current;
+    const now = Date.now();
+    // Only keystrokes in a box group together; pastes, clears, buttons and dropdowns are steps of their own.
+    const key = lastInput.el && now - lastInput.at < 100 ? boxId(lastInput.el) : '';
+    // Typing in the same box within a second continues the same step.
+    if (!(key && key === h.key && now - h.last < 1000 && h.past.length)) { h.past.push(prev); if (h.past.length > 300) h.past.shift(); }
+    h.future = []; h.last = now; h.key = key;
+    auditRef.current = next;
+    setAudit(next); setDirty(true); setHistTick((t) => t + 1);
+  }, []);
+  /** Replace the whole audit (new, open, restore) and start a fresh undo history. */
+  const loadAudit = useCallback((a: Audit) => {
+    auditRef.current = a; hist.current = { past: [], future: [], last: 0, key: '' };
+    setAudit(a); setHistTick((t) => t + 1);
+  }, []);
+  const undo = useCallback(() => {
+    const h = hist.current; const prev = h.past.pop();
+    if (!prev) return false;
+    h.future.push(auditRef.current); h.key = ''; auditRef.current = prev;
+    setAudit(prev); setDirty(true); setHistTick((t) => t + 1);
+    return true;
+  }, []);
+  const redo = useCallback(() => {
+    const h = hist.current; const next = h.future.pop();
+    if (!next) return false;
+    h.past.push(auditRef.current); h.key = ''; auditRef.current = next;
+    setAudit(next); setDirty(true); setHistTick((t) => t + 1);
+    return true;
+  }, []);
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
 
   // ----- start-up: settings, file passed on launch, or the last autosave -----
@@ -64,13 +111,13 @@ export function App() {
       setVersion(await api.version());
       const initial = await api.initialFile();
       const saved = initial ? null : ((await api.readAutosave()) as unknown as { audit?: Audit; filePath?: string; dirty?: boolean; savedAt?: string } | null);
-      if (initial) { setAudit(migrate(initial.data)); setFilePath(initial.path); }
+      if (initial) { loadAudit(migrate(initial.data)); setFilePath(initial.path); }
       else if (saved?.audit) {
-        setAudit(migrate(saved.audit)); setFilePath(saved.filePath ?? null);
+        loadAudit(migrate(saved.audit)); setFilePath(saved.filePath ?? null);
         // Work that was never saved to a file is restored and flagged, so nothing is lost after a crash or power cut.
         if (saved.dirty) { setDirty(true); setRecovered(saved.savedAt ?? ''); }
       }
-      else { setAudit(blankAudit(s)); setBackstage('new'); }
+      else { loadAudit(blankAudit(s)); setBackstage('new'); }
       setReady(true);
     })();
     return api.onUpdate(setUpd);
@@ -125,28 +172,28 @@ export function App() {
     if (!r?.audit) return;
     if (dirty && !(await ask('Replace the current work with this earlier version? The current work is kept in the recovery history.', { ok: 'Restore' }))) return;
     await api.writeAutosaveSync({ audit, filePath, dirty: true });
-    setAudit(migrate(r.audit)); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
+    loadAudit(migrate(r.audit)); setFilePath(r.filePath ?? null); setDirty(true); setCurrent(null); setBackstage(null); setRecovered(null);
     say('Earlier version restored');
   };
   const openLastSaved = async () => {
     if (!filePath) return;
     if (!(await ask('Open the last saved file and set the recovered changes aside? They stay in File › Recover.', { ok: 'Open saved file' }))) return;
     const r = await api.openFile(filePath);
-    if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
+    if (r) { loadAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setRecovered(null); setCurrent(null); say('Last saved version opened'); }
   };
   const open = async () => {
     if (dirty && !(await ask('This audit has unsaved changes. Open another audit anyway? Your changes stay in File › Recover.', { ok: 'Open another' }))) return;
     const r = await api.openFile();
-    if (r) { setAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
+    if (r) { loadAudit(migrate(r.data)); setFilePath(r.path); setDirty(false); setCurrent(null); setBackstage(null); setSec('s1'); say('Opened'); }
   };
   const newBlank = async () => {
     if (dirty && !(await ask('This audit has unsaved changes. Start a new audit anyway? Your changes stay in File › Recover.', { ok: 'Start new audit' }))) return;
-    setAudit(blankAudit(settings)); setFilePath(null); setDirty(false); setCurrent(null); setSec('s1'); setOpenSec('s1'); setBackstage(null);
+    loadAudit(blankAudit(settings)); setFilePath(null); setDirty(false); setCurrent(null); setSec('s1'); setOpenSec('s1'); setBackstage(null);
     if (settings.refPrefix) { const s = { ...settings, nextRefNo: settings.nextRefNo + 1 }; setSettings(s); api.writeSettings(s); }
   };
   const newSample = async () => {
     if (dirty && !(await ask('This audit has unsaved changes. Load the sample anyway? Your changes stay in File › Recover.', { ok: 'Load sample' }))) return;
-    setAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
+    loadAudit(sampleAudit()); setFilePath(null); setDirty(true); setCurrent(null); setSec('s5'); setOpenSec('s5'); setBackstage(null); };
   const print = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); await api.print(); };
   const pdf = async () => { setBackstage(null); await new Promise((r) => setTimeout(r, 100)); const r = await api.exportPdf(suggested('.pdf'), { author: settings.fullName, title: `Audit Management Report — ${clean(audit.meta.churchName) || 'Church'}${clean(audit.meta.refNo) ? ` (${clean(audit.meta.refNo)})` : ''}` }); if (r) say('PDF saved'); };
   const word = async () => {
@@ -183,14 +230,26 @@ export function App() {
   // ----- keyboard shortcuts -----
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable;
+      if (document.querySelector('.confirm-box')) return;
+      // Delete removes the open finding when nothing is being typed (asks first).
+      if (!e.ctrlKey && e.key === 'Delete' && !typing && sec === 's5' && current && !document.querySelector('.sheet-table td.sel')) { e.preventDefault(); deleteCurrent(); return; }
       if (!e.ctrlKey) return;
       const key = e.key.toLowerCase();
+      if ((key === 'z' && !e.shiftKey) || key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        const redoing = key === 'y' || e.shiftKey;
+        if (!(redoing ? redo() : undo())) say(redoing ? 'Nothing to redo' : 'Nothing to undo');
+        return;
+      }
       if (key === 's') { e.preventDefault(); save(e.shiftKey); }
+      else if (key === 'n') { e.preventDefault(); setBackstage('new'); }
       else if (key === 'o') { e.preventDefault(); open(); }
       else if (key === 'p') { e.preventDefault(); print(); }
     };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
   });
 
   const zoom = zoomSet ?? fit;
@@ -213,6 +272,10 @@ export function App() {
   const groups: { name: string; btns: Btn[] }[][] = [
     [],
     [
+      { name: 'Edit', btns: [
+        { icon: 'undo', label: 'Undo', run: () => { if (!undo()) say('Nothing to undo'); }, disabled: !hist.current.past.length },
+        { icon: 'redo', label: 'Redo', run: () => { if (!redo()) say('Nothing to redo'); }, disabled: !hist.current.future.length },
+      ] },
       { name: 'Clipboard', btns: [{ icon: 'grid', label: 'From Excel', run: clickPaste, disabled: !tableSection && sec !== 's5' }] },
       { name: 'Report', btns: [{ icon: 'check', label: 'Contents', run: () => { setSec('contents'); setOpenSec('contents'); } }, { icon: 'heading', label: 'Header', run: () => { setSec('s1'); setOpenSec('s1'); } }, { icon: 'hash', label: 'Ref no.', run: () => { setSec('s1'); setOpenSec('s1'); } }] },
       { name: 'View', btns: [
